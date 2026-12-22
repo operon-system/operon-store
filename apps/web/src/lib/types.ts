@@ -5,6 +5,12 @@ export interface Category {
   description: string | null
   icon: string | null
   sort_order: number
+  is_active?: boolean
+}
+
+export interface ProductFaq {
+  q: string
+  a: string
 }
 
 export interface ProductVariant {
@@ -31,6 +37,24 @@ export interface ProductVariant {
   }
 }
 
+export interface ProductConfig {
+  delivery_mode?: "license_key" | "subscription_months" | "digital_file" | string
+  requires_input?: boolean
+  input_label?: string | null
+  input_placeholder?: string | null
+  is_perpetual?: boolean
+  warranty_days?: number
+  warranty_hours?: number
+  warranty_note?: string | null
+  badge?: string | null
+  is_demo_catalog?: boolean
+  gallery?: string[]
+  highlights?: string[]
+  activation_guide?: string[]
+  faqs?: ProductFaq[]
+  [key: string]: unknown
+}
+
 export interface Product {
   id: string
   category_id: string | null
@@ -42,21 +66,23 @@ export interface Product {
   description: string | null
   product_type: "serial_stock" | "resource" | "digital_file" | "wallet_credit"
   visibility: "public" | "tenant_only"
+  is_active?: boolean
+  sort_order?: number
   thumbnail_url: string | null
   tags: string[]
-  fulfillment_config: {
-    delivery_mode?: "license_key" | "subscription_months" | string
-    requires_input?: boolean
-    input_label?: string | null
-    input_placeholder?: string | null
-    is_perpetual?: boolean
-    warranty_days?: number
-    warranty_note?: string | null
-    badge?: string | null
-    is_demo_catalog?: boolean
-    [key: string]: unknown
-  }
+  fulfillment_config: ProductConfig
   variants: ProductVariant[]
+}
+
+export interface RelatedProduct {
+  id: string
+  slug: string
+  name: string
+  short_description: string | null
+  thumbnail_url: string | null
+  category_name: string | null
+  fulfillment_config: ProductConfig
+  min_price: number | null
 }
 
 export interface PaymentGateway {
@@ -67,7 +93,23 @@ export interface PaymentGateway {
   currency: string
   rate_per_credit: string | number
   public_config: Record<string, unknown>
+  is_active?: boolean
   sort_order: number
+}
+
+export interface BankReceivingAccount {
+  id: string
+  bank_bin: string
+  bank_name: string
+  account_no: string
+  account_name: string
+  qr_template: string
+  daily_limit_vnd: number
+  current_daily_total?: number
+  priority: number
+  is_active: boolean
+  status: string
+  is_demo?: boolean
 }
 
 export interface CartItem {
@@ -80,6 +122,7 @@ export interface CartItem {
   price_credits: number
   quantity: number
   delivery_mode: string
+  thumbnail_url?: string | null
   requires_input?: boolean
   input_label?: string | null
   target_account?: string

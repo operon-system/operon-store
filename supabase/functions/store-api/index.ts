@@ -77,9 +77,7 @@ async function getVaultKey(): Promise<CryptoKey | null> {
   if (cachedCryptoKey) return cachedCryptoKey
   const hex = VAULT_ENCRYPTION_KEY.slice(0, 64)
   const bytes = new Uint8Array(32)
-  for (let i = 0; i < 32; i++) {
-    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
-  }
+  for (let i = 0; i < 32; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
   cachedCryptoKey = await crypto.subtle.importKey("raw", bytes, { name: "AES-GCM" }, false, [
     "encrypt",
     "decrypt",
@@ -120,9 +118,11 @@ async function decryptPayload(stored: string | null | undefined): Promise<string
   const key = await getVaultKey()
   if (!key) return "[locked]"
   try {
-    const iv = fromB64(parts[2])
-    const ct = fromB64(parts[3])
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct)
+    const pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromB64(parts[2]) },
+      key,
+      fromB64(parts[3]),
+    )
     return new TextDecoder().decode(pt)
   } catch {
     return "[decrypt_error]"
@@ -176,12 +176,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
         Authorization: `Bearer ${RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        from: RESEND_FROM_EMAIL,
-        to: [to],
-        subject,
-        html,
-      }),
+      body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [to], subject, html }),
     })
     return r.ok
   } catch {
@@ -211,8 +206,7 @@ async function getAuthUser(req: Request): Promise<AuthUser | null> {
   const memberships = await sql<{ tenant_id: string }[]>`
     SELECT tenant_id FROM public.tenant_members
     WHERE user_id = ${u.id} AND status = 'active'
-    ORDER BY joined_at ASC
-    LIMIT 1
+    ORDER BY joined_at ASC LIMIT 1
   `
   return {
     id: u.id,
@@ -235,7 +229,7 @@ function addMonths(base: Date, months: number): Date {
 }
 
 // -----------------------------------------------------------------------------
-// Helper: Sync subscriptions after an order is paid/completed
+// Subscription sync after order paid/completed
 // -----------------------------------------------------------------------------
 async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
   const [order] = await sql<
@@ -248,10 +242,7 @@ async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
       metadata: Record<string, unknown> | null
       status: string
     }[]
-  >`
-    SELECT id, order_code, buyer_user_id, buyer_tenant_id, buyer_email, metadata, status
-    FROM commerce.orders WHERE id = ${orderId}
-  `
+  >`SELECT id, order_code, buyer_user_id, buyer_tenant_id, buyer_email, metadata, status FROM commerce.orders WHERE id = ${orderId}`
   if (!order) return 0
 
   const items = await sql<
@@ -266,27 +257,26 @@ async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
       product_config: Record<string, unknown> | null
     }[]
   >`
-    SELECT
-      oi.id, oi.product_id, oi.variant_id, oi.product_name, oi.variant_name, oi.quantity,
-      pv.fulfillment_payload,
-      p.fulfillment_config as product_config
+    SELECT oi.id, oi.product_id, oi.variant_id, oi.product_name, oi.variant_name, oi.quantity,
+           pv.fulfillment_payload, p.fulfillment_config as product_config
     FROM commerce.order_items oi
     JOIN commerce.product_variants pv ON pv.id = oi.variant_id
     JOIN commerce.products p ON p.id = oi.product_id
     WHERE oi.order_id = ${orderId}
   `
 
-  const itemInputs = ((order.metadata?.item_inputs as Record<string, { target_account?: string; renew_subscription_id?: string }>) ?? {})
-  let createdOrUpdated = 0
+  const itemInputs =
+    (order.metadata?.item_inputs as Record<string, { target_account?: string; renew_subscription_id?: string }>) ?? {}
+  let count = 0
 
   for (const item of items) {
     const mode = item.fulfillment_payload?.delivery_mode ?? item.product_config?.delivery_mode
     if (mode !== "subscription_months") continue
 
-    const existingLog = await sql`
+    const existing = await sql`
       SELECT id FROM commerce.subscription_logs WHERE order_id = ${order.id} AND note = ${"order_item:" + item.id} LIMIT 1
     `
-    if (existingLog.length > 0) continue
+    if (existing.length > 0) continue
 
     const durationMonths = Number(item.fulfillment_payload?.duration_months ?? 1) * item.quantity
     const inputMeta = itemInputs[item.variant_id] ?? {}
@@ -307,8 +297,7 @@ async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
           UPDATE commerce.customer_subscriptions
           SET expires_at = ${nextExp.toISOString()},
               status = CASE WHEN status = 'active' THEN 'active'::commerce.subscription_status ELSE 'pending_provision'::commerce.subscription_status END,
-              last_order_id = ${order.id},
-              last_order_code = ${order.order_code},
+              last_order_id = ${order.id}, last_order_code = ${order.order_code},
               updated_at = timezone('utc'::text, now())
           WHERE id = ${sub.id}
         `
@@ -316,7 +305,7 @@ async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
           INSERT INTO commerce.subscription_logs (subscription_id, action, months_added, order_id, order_code, note)
           VALUES (${sub.id}, 'renewed', ${durationMonths}, ${order.id}, ${order.order_code}, ${"order_item:" + item.id})
         `
-        createdOrUpdated++
+        count++
         continue
       }
     }
@@ -338,21 +327,28 @@ async function syncSubscriptionsForOrder(orderId: string): Promise<number> {
       INSERT INTO commerce.subscription_logs (subscription_id, action, months_added, order_id, order_code, note)
       VALUES (${created.id}, 'created', ${durationMonths}, ${order.id}, ${order.order_code}, ${"order_item:" + item.id})
     `
-    createdOrUpdated++
+    count++
   }
 
-  return createdOrUpdated
+  return count
 }
 
-// -----------------------------------------------------------------------------
-// Route Handler
-// -----------------------------------------------------------------------------
 function getRoute(req: Request): string {
   const url = new URL(req.url)
   const parts = url.pathname.split("/").filter(Boolean)
   const idx = parts.indexOf("store-api")
   const sub = idx >= 0 ? parts.slice(idx + 1) : parts
   return "/" + sub.join("/")
+}
+
+function safeFileExt(filename: string, mime: string): string {
+  const m = mime.toLowerCase()
+  if (m === "image/png") return "png"
+  if (m === "image/webp") return "webp"
+  if (m === "image/gif") return "gif"
+  if (m === "image/jpeg" || m === "image/jpg") return "jpg"
+  const raw = filename.split(".").pop()?.toLowerCase() ?? "jpg"
+  return ["png", "jpg", "jpeg", "webp", "gif"].includes(raw) ? (raw === "jpeg" ? "jpg" : raw) : "jpg"
 }
 
 Deno.serve(async (req: Request) => {
@@ -368,7 +364,7 @@ Deno.serve(async (req: Request) => {
     // Health
     // -------------------------------------------------------------------------
     if (method === "GET" && (route === "/" || route === "/health")) {
-      return json(req, { ok: true, service: "operon-store-api", ts: new Date().toISOString() })
+      return json(req, { ok: true, service: "operon-store-api", version: "2.0.0", ts: new Date().toISOString() })
     }
 
     // -------------------------------------------------------------------------
@@ -383,10 +379,9 @@ Deno.serve(async (req: Request) => {
         ORDER BY sort_order ASC, name ASC
       `
       const products = await sql`
-        SELECT
-          p.id, p.category_id, p.slug, p.name, p.short_description, p.description,
-          p.product_type, p.visibility, p.thumbnail_url, p.tags, p.fulfillment_config, p.sort_order,
-          c.slug AS category_slug, c.name AS category_name
+        SELECT p.id, p.category_id, p.slug, p.name, p.short_description, p.description,
+               p.product_type, p.visibility, p.thumbnail_url, p.tags, p.fulfillment_config, p.sort_order,
+               c.slug AS category_slug, c.name AS category_name
         FROM commerce.products p
         LEFT JOIN commerce.categories c ON c.id = p.category_id
         WHERE p.is_active = TRUE
@@ -394,10 +389,9 @@ Deno.serve(async (req: Request) => {
         ORDER BY c.sort_order ASC NULLS LAST, p.sort_order ASC, p.created_at DESC
       `
       const variants = await sql`
-        SELECT
-          id, product_id, sku, name, price_credits, compare_at_credits,
-          stock_mode, available_stock, sold_count, min_qty, max_qty, sort_order,
-          (fulfillment_payload - 'cost_credits') AS fulfillment_payload
+        SELECT id, product_id, sku, name, price_credits, compare_at_credits,
+               stock_mode, available_stock, sold_count, min_qty, max_qty, sort_order,
+               (fulfillment_payload - 'cost_credits') AS fulfillment_payload
         FROM commerce.product_variants
         WHERE is_active = TRUE
         ORDER BY sort_order ASC, price_credits ASC
@@ -406,7 +400,6 @@ Deno.serve(async (req: Request) => {
         SELECT id, name, channel, driver, currency, rate_per_credit, public_config, sort_order
         FROM billing.payment_gateways
         WHERE is_active = TRUE
-          AND id IN ('bank_vietqr', 'internal_wallet', 'momo_ewallet', 'crypto_usdt')
         ORDER BY sort_order ASC
       `
 
@@ -421,16 +414,61 @@ Deno.serve(async (req: Request) => {
         variantsByProd.set(v.product_id, list)
       }
 
-      const enrichedProducts = products.map((p) => ({
-        ...p,
-        variants: variantsByProd.get(p.id) ?? [],
-      }))
-
-      return json(req, { categories, products: enrichedProducts, gateways })
+      return json(req, {
+        categories,
+        products: products.map((p) => ({ ...p, variants: variantsByProd.get(p.id) ?? [] })),
+        gateways,
+      })
     }
 
     // -------------------------------------------------------------------------
-    // Checkout (supports Guest + Authenticated Supabase User + internal_wallet)
+    // Public Product Detail (/products/:slug)
+    // -------------------------------------------------------------------------
+    if (method === "GET" && /^\/products\/[a-z0-9-]+$/i.test(route)) {
+      const slug = route.split("/")[2].toLowerCase()
+      const [product] = await sql`
+        SELECT p.id, p.category_id, p.slug, p.name, p.short_description, p.description,
+               p.product_type, p.visibility, p.thumbnail_url, p.tags, p.fulfillment_config, p.sort_order,
+               c.slug AS category_slug, c.name AS category_name
+        FROM commerce.products p
+        LEFT JOIN commerce.categories c ON c.id = p.category_id
+        WHERE p.slug = ${slug} AND p.is_active = TRUE
+        LIMIT 1
+      `
+      if (!product) return errRes(req, "Không tìm thấy sản phẩm", 404)
+      const variants = await sql`
+        SELECT id, product_id, sku, name, price_credits, compare_at_credits,
+               stock_mode, available_stock, sold_count, min_qty, max_qty, sort_order,
+               (fulfillment_payload - 'cost_credits') AS fulfillment_payload
+        FROM commerce.product_variants
+        WHERE product_id = ${product.id} AND is_active = TRUE
+        ORDER BY sort_order ASC, price_credits ASC
+      `
+      const related = await sql`
+        SELECT p.id, p.slug, p.name, p.short_description, p.thumbnail_url, p.fulfillment_config, p.product_type,
+               c.name AS category_name,
+               (SELECT MIN(price_credits)::int FROM commerce.product_variants pv WHERE pv.product_id = p.id AND pv.is_active = TRUE) AS min_price
+        FROM commerce.products p
+        LEFT JOIN commerce.categories c ON c.id = p.category_id
+        WHERE p.id <> ${product.id} AND p.is_active = TRUE AND p.visibility = 'public'
+        ORDER BY (p.category_id = ${product.category_id}) DESC, p.sort_order ASC
+        LIMIT 3
+      `
+      return json(req, {
+        product: {
+          ...product,
+          variants: variants.map((v) => ({
+            ...v,
+            price_credits: Number(v.price_credits),
+            compare_at_credits: v.compare_at_credits ? Number(v.compare_at_credits) : null,
+          })),
+        },
+        related,
+      })
+    }
+
+    // -------------------------------------------------------------------------
+    // Checkout (Guest + Auth + Ví Xu / VietQR / MoMo)
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/checkout") {
       const user = await getAuthUser(req)
@@ -454,17 +492,15 @@ Deno.serve(async (req: Request) => {
       }))
       const itemInputs: Record<string, { target_account?: string; renew_subscription_id?: string }> = {}
       for (const i of items) {
-        if (i.target_account || i.renew_subscription_id) {
+        const target = i.target_account ? String(i.target_account).trim() : buyerEmail
+        if (target || i.renew_subscription_id) {
           itemInputs[String(i.variant_id)] = {
-            target_account: i.target_account ? String(i.target_account).trim() : undefined,
+            target_account: target,
             renew_subscription_id: i.renew_subscription_id ? String(i.renew_subscription_id).trim() : undefined,
           }
         }
       }
 
-      const idempotencyKey = body.idempotency_key ? String(body.idempotency_key) : null
-
-      // Call existing commerce.create_checkout_order with auth context if signed in
       const result = await sql.begin(async (tx) => {
         if (user) {
           await tx`SELECT set_config('request.jwt.claim.sub', ${user.id}, true)`
@@ -477,52 +513,36 @@ Deno.serve(async (req: Request) => {
             ${user?.defaultTenantId ?? null}::uuid,
             ${gatewayCode}::varchar,
             ${buyerEmail}::varchar,
-            ${idempotencyKey}::varchar
+            ${body.idempotency_key ? String(body.idempotency_key) : null}::varchar
           ) AS res
         `
         const resObj = row.res
-        const orderObj = resObj.order as { id: string; order_code: string; status: string; total_credits: number; metadata?: Record<string, unknown> }
-        if (Object.keys(itemInputs).length > 0 || body.notes) {
-          const mergedMeta = {
-            ...(orderObj.metadata ?? {}),
-            ...(Object.keys(itemInputs).length > 0 ? { item_inputs: itemInputs } : {}),
-          }
-          await tx`
-            UPDATE commerce.orders
-            SET metadata = ${JSON.stringify(mergedMeta)}::jsonb,
-                notes = ${body.notes ? String(body.notes).slice(0, 500) : null},
-                buyer_user_id = COALESCE(buyer_user_id, ${user?.id ?? null}::uuid)
-            WHERE id = ${orderObj.id}
-          `
-        } else if (user) {
-          await tx`
-            UPDATE commerce.orders
-            SET buyer_user_id = COALESCE(buyer_user_id, ${user.id}::uuid)
-            WHERE id = ${orderObj.id}
-          `
+        const orderObj = resObj.order as { id: string; metadata?: Record<string, unknown> }
+        const mergedMeta = {
+          ...(orderObj.metadata ?? {}),
+          item_inputs: itemInputs,
         }
+        await tx`
+          UPDATE commerce.orders
+          SET metadata = ${JSON.stringify(mergedMeta)}::jsonb,
+              notes = ${body.notes ? String(body.notes).slice(0, 500) : null},
+              buyer_user_id = COALESCE(buyer_user_id, ${user?.id ?? null}::uuid)
+          WHERE id = ${orderObj.id}
+        `
         return resObj
       })
 
       const orderObj = result.order as { id: string; order_code: string; status: string; total_credits: number }
-      const intentObj = result.payment_intent as { transfer_code?: string; status?: string; pay_amount?: number; pay_currency?: string } | null
-
-      // If instant wallet payment succeeded -> sync subscription rows & decrypt deliveries
+      const intentObj = result.payment_intent as { transfer_code?: string } | null
       let subsCreated = 0
-      if (orderObj.status === "completed") {
-        subsCreated = await syncSubscriptionsForOrder(orderObj.id)
-      }
+      if (orderObj.status === "completed") subsCreated = await syncSubscriptionsForOrder(orderObj.id)
 
       const fulfillment = result.fulfillment as { deliveries?: Record<string, unknown>[] } | null
       if (fulfillment?.deliveries && Array.isArray(fulfillment.deliveries)) {
         fulfillment.deliveries = await Promise.all(fulfillment.deliveries.map(decryptDeliveryRecord))
       }
 
-      // Telegram alert to Notification Group
-      const targetSummary = Object.values(itemInputs)
-        .map((x) => x.target_account)
-        .filter(Boolean)
-        .join(", ")
+      const targets = Object.values(itemInputs).map((x) => x.target_account).filter(Boolean).join(", ")
       await sendTelegram(
         "notification",
         `<b>🛒 Đơn hàng mới: ${escapeHtml(orderObj.order_code)}</b>\n` +
@@ -530,16 +550,16 @@ Deno.serve(async (req: Request) => {
           `Tổng: <b>${Number(orderObj.total_credits)} Xu (${formatVnd(Number(orderObj.total_credits))})</b>\n` +
           `Cổng: <code>${escapeHtml(paymentMethod)}</code> | Trạng thái: <b>${escapeHtml(orderObj.status)}</b>\n` +
           (intentObj?.transfer_code ? `Mã CK: <code>${escapeHtml(intentObj.transfer_code)}</code>\n` : "") +
-          (targetSummary ? `Tài khoản cần nâng cấp: <code>${escapeHtml(targetSummary)}</code>\n` : "") +
+          (targets ? `TK kích hoạt: <code>${escapeHtml(targets)}</code>\n` : "") +
           (subsCreated > 0 ? `⏳ Đã tạo <b>${subsCreated}</b> gói chờ kích hoạt tại /admin\n` : "") +
-          `Xem tại: https://store.tuquet.com/admin`,
+          `Quản trị: https://store.tuquet.com/admin`,
       )
 
       return json(req, result, 201)
     }
 
     // -------------------------------------------------------------------------
-    // Guest Order Lookup (code + claim_token)
+    // Guest Order Lookup
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/orders/lookup") {
       const body = await req.json()
@@ -566,8 +586,7 @@ Deno.serve(async (req: Request) => {
       }
       const subs = await sql`
         SELECT id, product_name, variant_name, target_account, duration_months, status, started_at, expires_at
-        FROM commerce.customer_subscriptions
-        WHERE last_order_id = ${String(data.order.id)}
+        FROM commerce.customer_subscriptions WHERE last_order_id = ${String(data.order.id)}
       `
       return json(req, { ...data, payment_intent: paymentIntent, subscriptions: subs })
     }
@@ -578,17 +597,12 @@ Deno.serve(async (req: Request) => {
     if (method === "GET" && route === "/me") {
       const user = await getAuthUser(req)
       if (!user) return errRes(req, "Unauthorized", 401)
-      const [profile] = await sql`
-        SELECT id, email, full_name, avatar_url FROM public.profiles WHERE id = ${user.id}
-      `
+      const [profile] = await sql`SELECT id, email, full_name, avatar_url FROM public.profiles WHERE id = ${user.id}`
       const wallets = user.defaultTenantId
         ? await sql`
             SELECT w.tenant_id, t.name AS tenant_name, w.balance_credits, w.total_topped_up_credits, w.total_spent_credits
-            FROM billing.wallets w
-            JOIN public.tenants t ON t.id = w.tenant_id
-            WHERE w.tenant_id IN (
-              SELECT tenant_id FROM public.tenant_members WHERE user_id = ${user.id} AND status = 'active'
-            )
+            FROM billing.wallets w JOIN public.tenants t ON t.id = w.tenant_id
+            WHERE w.tenant_id IN (SELECT tenant_id FROM public.tenant_members WHERE user_id = ${user.id} AND status = 'active')
           `
         : []
       return json(req, {
@@ -615,8 +629,7 @@ Deno.serve(async (req: Request) => {
         FROM commerce.orders o
         LEFT JOIN billing.payment_intents pi ON pi.id = o.payment_intent_id
         WHERE o.buyer_user_id = ${user.id} OR LOWER(o.buyer_email) = LOWER(${user.email})
-        ORDER BY o.created_at DESC
-        LIMIT 50
+        ORDER BY o.created_at DESC LIMIT 50
       `
       const orderIds = orders.map((o) => o.id)
       const items = orderIds.length
@@ -625,9 +638,7 @@ Deno.serve(async (req: Request) => {
       const deliveriesRaw = orderIds.length
         ? await sql`SELECT * FROM commerce.order_deliveries WHERE order_id = ANY(${orderIds}::uuid[]) ORDER BY created_at ASC`
         : []
-      const deliveries = await Promise.all(
-        deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)),
-      )
+      const deliveries = await Promise.all(deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)))
       return json(req, {
         orders: orders.map((o) => ({
           ...o,
@@ -659,7 +670,33 @@ Deno.serve(async (req: Request) => {
       if (!user) return errRes(req, "Unauthorized", 401)
       if (!user.isAdmin) return errRes(req, "Forbidden: Platform superadmin required", 403)
 
-      // Overview stats
+      // Media upload -> Supabase public bucket `store-media`
+      if (method === "POST" && route === "/admin/media/upload") {
+        const b = await req.json()
+        const filename = String(b.filename ?? "image.jpg")
+        const contentType = String(b.content_type ?? "image/jpeg")
+        const dataB64 = String(b.data_base64 ?? "")
+        if (!contentType.startsWith("image/")) return errRes(req, "Chỉ hỗ trợ định dạng ảnh (PNG, JPG, WEBP, GIF).")
+        if (!dataB64) return errRes(req, "Không có dữ liệu ảnh.")
+
+        const cleanB64 = dataB64.includes(",") ? dataB64.split(",")[1] : dataB64
+        const bytes = fromB64(cleanB64)
+        if (bytes.byteLength > 5 * 1024 * 1024) return errRes(req, "Dung lượng ảnh vượt quá 5MB.")
+
+        const ext = safeFileExt(filename, contentType)
+        const folder = b.folder === "hero" ? "hero" : "products"
+        const objectPath = `${folder}/${crypto.randomUUID()}.${ext}`
+
+        const { error: upErr } = await supabaseAdmin.storage
+          .from("store-media")
+          .upload(objectPath, bytes, { contentType, cacheControl: "31536000", upsert: false })
+        if (upErr) return errRes(req, `Upload lỗi: ${upErr.message}`, 500)
+
+        const { data: pub } = supabaseAdmin.storage.from("store-media").getPublicUrl(objectPath)
+        return json(req, { ok: true, path: objectPath, url: pub.publicUrl }, 201)
+      }
+
+      // Overview + setup checklist status
       if (method === "GET" && route === "/admin/overview") {
         const [stats] = await sql`
           SELECT
@@ -669,7 +706,10 @@ Deno.serve(async (req: Request) => {
             (SELECT count(*)::int FROM commerce.customer_subscriptions WHERE status = 'pending_provision') AS pending_subscriptions,
             (SELECT count(*)::int FROM commerce.customer_subscriptions WHERE status = 'expiring_soon') AS expiring_subscriptions,
             (SELECT count(*)::int FROM commerce.product_variants WHERE stock_mode = 'serialized' AND is_active = TRUE AND available_stock < 5) AS low_stock_variants,
-            (SELECT count(*)::int FROM commerce.stock_items WHERE status = 'available') AS available_keys
+            (SELECT count(*)::int FROM commerce.stock_items WHERE status = 'available') AS available_keys,
+            (SELECT count(*)::int FROM commerce.products WHERE is_active = TRUE AND (thumbnail_url IS NULL OR thumbnail_url = '')) AS products_missing_image,
+            (SELECT EXISTS(SELECT 1 FROM billing.bank_receiving_accounts WHERE is_active = TRUE AND account_no = '0000123456789')) AS has_demo_bank_account,
+            (SELECT count(*)::int FROM billing.payment_gateways WHERE id = 'stripe_card' AND is_active = TRUE) AS mock_stripe_active
         `
         const [profit] = await sql`
           SELECT
@@ -687,12 +727,13 @@ Deno.serve(async (req: Request) => {
           vault_encrypted: Boolean(VAULT_ENCRYPTION_KEY && VAULT_ENCRYPTION_KEY.length >= 64),
           telegram_configured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_NOTIFICATION_CHAT_ID),
           resend_configured: Boolean(RESEND_API_KEY),
+          sepay_configured: Boolean(SEPAY_WEBHOOK_KEY),
         })
       }
 
-      // Admin Catalog (includes cost_credits)
+      // Admin Catalog
       if (method === "GET" && route === "/admin/catalog") {
-        const categories = await sql`SELECT * FROM commerce.categories ORDER BY sort_order ASC`
+        const categories = await sql`SELECT * FROM commerce.categories ORDER BY sort_order ASC, name ASC`
         const products = await sql`
           SELECT p.*, c.name AS category_name, c.slug AS category_slug
           FROM commerce.products p
@@ -715,39 +756,114 @@ Deno.serve(async (req: Request) => {
         })
       }
 
+      // Categories CRUD
+      if (method === "POST" && route === "/admin/categories") {
+        const b = await req.json()
+        const [cat] = await sql`
+          INSERT INTO commerce.categories (slug, name, description, sort_order, is_active)
+          VALUES (${String(b.slug).trim().toLowerCase()}, ${String(b.name).trim()}, ${b.description ?? null}, ${Number(b.sort_order ?? 10)}, TRUE)
+          RETURNING *
+        `
+        return json(req, { category: cat }, 201)
+      }
+
+      if (method === "PATCH" && /^\/admin\/categories\/[0-9a-f-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const b = await req.json()
+        const [cat] = await sql`
+          UPDATE commerce.categories
+          SET name = COALESCE(${b.name ?? null}, name),
+              description = COALESCE(${b.description ?? null}, description),
+              sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
+              is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              updated_at = timezone('utc'::text, now())
+          WHERE id = ${id}
+          RETURNING *
+        `
+        return json(req, { category: cat })
+      }
+
       // Create product
       if (method === "POST" && route === "/admin/products") {
         const b = await req.json()
+        const mode = b.delivery_mode ?? "subscription_months"
+        const productType = mode === "license_key" ? "serial_stock" : "digital_file"
+        const config = {
+          ...(typeof b.fulfillment_config === "object" && b.fulfillment_config ? b.fulfillment_config : {}),
+          delivery_mode: mode,
+          requires_input: Boolean(b.requires_input ?? mode === "subscription_months"),
+          input_label: b.input_label ?? (mode === "subscription_months" ? "Email / Tài khoản nhận gói" : null),
+          input_placeholder: b.input_placeholder ?? "vd: email@congty.com",
+          is_perpetual: Boolean(b.is_perpetual ?? mode === "license_key"),
+          badge: b.badge ?? null,
+          warranty_note: b.warranty_note ?? null,
+          gallery: Array.isArray(b.gallery) ? b.gallery : [],
+          highlights: Array.isArray(b.highlights) ? b.highlights : [],
+          activation_guide: Array.isArray(b.activation_guide) ? b.activation_guide : [],
+          faqs: Array.isArray(b.faqs) ? b.faqs : [],
+        }
         const [p] = await sql`
-          INSERT INTO commerce.products (category_id, slug, name, short_description, description, product_type, visibility, is_active, tags, fulfillment_config)
+          INSERT INTO commerce.products (category_id, slug, name, short_description, description, product_type, visibility, is_active, thumbnail_url, tags, fulfillment_config, sort_order)
           VALUES (
             ${b.category_id}, ${String(b.slug).trim().toLowerCase()}, ${String(b.name).trim()},
             ${b.short_description ?? null}, ${b.description ?? null},
-            ${b.delivery_mode === "license_key" ? "serial_stock" : "digital_file"},
-            'public', ${b.is_active !== false},
+            ${productType}, ${b.visibility === "tenant_only" ? "tenant_only" : "public"},
+            ${b.is_active !== false}, ${b.thumbnail_url ?? null},
             ${Array.isArray(b.tags) ? b.tags : []},
-            ${JSON.stringify({
-              delivery_mode: b.delivery_mode ?? "subscription_months",
-              requires_input: Boolean(b.requires_input),
-              input_label: b.input_label ?? null,
-              is_perpetual: Boolean(b.is_perpetual),
-              badge: b.badge ?? null,
-            })}::jsonb
+            ${JSON.stringify(config)}::jsonb, ${Number(b.sort_order ?? 10)}
           )
           RETURNING *
         `
         return json(req, { product: p }, 201)
       }
 
-      // Update product
+      // Full Update product
       if (method === "PATCH" && /^\/admin\/products\/[0-9a-f-]+$/i.test(route)) {
         const id = route.split("/").pop()!
         const b = await req.json()
+        const [existing] = await sql<{ fulfillment_config: Record<string, unknown>; product_type: string }[]>`
+          SELECT fulfillment_config, product_type FROM commerce.products WHERE id = ${id}
+        `
+        if (!existing) return errRes(req, "Không tìm thấy sản phẩm.", 404)
+
+        const mergedConfig = {
+          ...(existing.fulfillment_config ?? {}),
+          ...(typeof b.fulfillment_config === "object" && b.fulfillment_config ? b.fulfillment_config : {}),
+          ...(b.delivery_mode !== undefined ? { delivery_mode: b.delivery_mode } : {}),
+          ...(b.requires_input !== undefined ? { requires_input: Boolean(b.requires_input) } : {}),
+          ...(b.input_label !== undefined ? { input_label: b.input_label } : {}),
+          ...(b.input_placeholder !== undefined ? { input_placeholder: b.input_placeholder } : {}),
+          ...(b.is_perpetual !== undefined ? { is_perpetual: Boolean(b.is_perpetual) } : {}),
+          ...(b.badge !== undefined ? { badge: b.badge || null } : {}),
+          ...(b.warranty_note !== undefined ? { warranty_note: b.warranty_note || null } : {}),
+          ...(Array.isArray(b.gallery) ? { gallery: b.gallery } : {}),
+          ...(Array.isArray(b.highlights) ? { highlights: b.highlights } : {}),
+          ...(Array.isArray(b.activation_guide) ? { activation_guide: b.activation_guide } : {}),
+          ...(Array.isArray(b.faqs) ? { faqs: b.faqs } : {}),
+        }
+
+        const nextMode = String(mergedConfig.delivery_mode ?? "")
+        const nextType =
+          b.delivery_mode !== undefined
+            ? nextMode === "license_key"
+              ? "serial_stock"
+              : "digital_file"
+            : existing.product_type
+
         const [p] = await sql`
           UPDATE commerce.products
-          SET name = COALESCE(${b.name ?? null}, name),
-              short_description = COALESCE(${b.short_description ?? null}, short_description),
+          SET category_id = COALESCE(${b.category_id ?? null}, category_id),
+              slug = COALESCE(${b.slug ? String(b.slug).trim().toLowerCase() : null}, slug),
+              name = COALESCE(${b.name !== undefined ? String(b.name).trim() : null}, name),
+              short_description = ${b.short_description !== undefined ? b.short_description : sql`short_description`},
+              description = ${b.description !== undefined ? b.description : sql`description`},
+              thumbnail_url = ${b.thumbnail_url !== undefined ? (b.thumbnail_url || null) : sql`thumbnail_url`},
+              visibility = COALESCE(${b.visibility === "tenant_only" || b.visibility === "public" ? b.visibility : null}, visibility),
               is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              tags = ${Array.isArray(b.tags) ? b.tags : sql`tags`},
+              sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
+              product_type = ${nextType}::commerce.product_type,
+              fulfillment_config = ${JSON.stringify(mergedConfig)}::jsonb,
               updated_at = timezone('utc'::text, now())
           WHERE id = ${id}
           RETURNING *
@@ -755,50 +871,71 @@ Deno.serve(async (req: Request) => {
         return json(req, { product: p })
       }
 
-      // Create variant
+      // Delete or soft-archive product
+      if (method === "DELETE" && /^\/admin\/products\/[0-9a-f-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const [{ used }] = await sql<{ used: number }[]>`
+          SELECT count(*)::int AS used FROM commerce.order_items WHERE product_id = ${id}
+        `
+        if (used > 0) {
+          await sql`UPDATE commerce.products SET is_active = FALSE, updated_at = timezone('utc'::text, now()) WHERE id = ${id}`
+          return json(req, { ok: true, archived: true, message: "Sản phẩm đã có đơn hàng nên được chuyển sang Ẩn (an toàn dữ liệu)." })
+        }
+        await sql`DELETE FROM commerce.customer_subscriptions WHERE product_id = ${id}`
+        await sql`DELETE FROM commerce.products WHERE id = ${id}`
+        return json(req, { ok: true, deleted: true })
+      }
+
+      // Variants CRUD
       if (method === "POST" && route === "/admin/variants") {
         const b = await req.json()
+        const mode = b.delivery_mode ?? "subscription_months"
         const payload = {
-          delivery_mode: b.delivery_mode ?? "subscription_months",
+          delivery_mode: mode,
           duration_months: b.duration_months ? Number(b.duration_months) : null,
-          is_perpetual: Boolean(b.is_perpetual),
+          is_perpetual: Boolean(b.is_perpetual ?? mode === "license_key"),
           cost_credits: Number(b.cost_credits ?? 0),
           warranty_days: Number(b.warranty_days ?? 0),
         }
         const [v] = await sql`
-          INSERT INTO commerce.product_variants (product_id, sku, name, price_credits, compare_at_credits, stock_mode, min_qty, max_qty, fulfillment_payload, is_active)
+          INSERT INTO commerce.product_variants (product_id, sku, name, price_credits, compare_at_credits, stock_mode, min_qty, max_qty, fulfillment_payload, is_active, sort_order)
           VALUES (
             ${b.product_id}, ${String(b.sku).trim().toUpperCase()}, ${String(b.name).trim()},
             ${Number(b.price_credits)}, ${b.compare_at_credits ? Number(b.compare_at_credits) : null},
-            ${b.delivery_mode === "license_key" ? "serialized" : "unlimited"},
+            ${mode === "license_key" ? "serialized" : "unlimited"},
             1, ${Number(b.max_qty ?? 20)},
-            ${JSON.stringify(payload)}::jsonb, TRUE
+            ${JSON.stringify(payload)}::jsonb, TRUE, ${Number(b.sort_order ?? 1)}
           )
           RETURNING *
         `
         return json(req, { variant: v }, 201)
       }
 
-      // Update variant price / cost / active
       if (method === "PATCH" && /^\/admin\/variants\/[0-9a-f-]+$/i.test(route)) {
         const id = route.split("/").pop()!
         const b = await req.json()
-        const [existing] = await sql<{ fulfillment_payload: Record<string, unknown> }[]>`
-          SELECT fulfillment_payload FROM commerce.product_variants WHERE id = ${id}
+        const [existing] = await sql<{ fulfillment_payload: Record<string, unknown>; stock_mode: string }[]>`
+          SELECT fulfillment_payload, stock_mode FROM commerce.product_variants WHERE id = ${id}
         `
         if (!existing) return errRes(req, "Variant not found", 404)
         const mergedPayload = {
           ...(existing.fulfillment_payload ?? {}),
+          ...(b.delivery_mode !== undefined ? { delivery_mode: b.delivery_mode } : {}),
           ...(b.cost_credits !== undefined ? { cost_credits: Number(b.cost_credits) } : {}),
           ...(b.warranty_days !== undefined ? { warranty_days: Number(b.warranty_days) } : {}),
           ...(b.duration_months !== undefined ? { duration_months: b.duration_months ? Number(b.duration_months) : null } : {}),
+          ...(b.is_perpetual !== undefined ? { is_perpetual: Boolean(b.is_perpetual) } : {}),
         }
+        const nextStockMode = b.stock_mode ?? existing.stock_mode
         const [v] = await sql`
           UPDATE commerce.product_variants
-          SET name = COALESCE(${b.name ?? null}, name),
+          SET sku = COALESCE(${b.sku ? String(b.sku).trim().toUpperCase() : null}, sku),
+              name = COALESCE(${b.name !== undefined ? String(b.name).trim() : null}, name),
               price_credits = COALESCE(${b.price_credits !== undefined ? Number(b.price_credits) : null}, price_credits),
-              compare_at_credits = COALESCE(${b.compare_at_credits !== undefined ? (b.compare_at_credits ? Number(b.compare_at_credits) : null) : null}, compare_at_credits),
+              compare_at_credits = ${b.compare_at_credits !== undefined ? (b.compare_at_credits ? Number(b.compare_at_credits) : null) : sql`compare_at_credits`},
+              stock_mode = ${nextStockMode},
               is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
               fulfillment_payload = ${JSON.stringify(mergedPayload)}::jsonb,
               updated_at = timezone('utc'::text, now())
           WHERE id = ${id}
@@ -807,33 +944,122 @@ Deno.serve(async (req: Request) => {
         return json(req, { variant: v })
       }
 
-      // Admin Orders
+      if (method === "DELETE" && /^\/admin\/variants\/[0-9a-f-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const [{ used }] = await sql<{ used: number }[]>`
+          SELECT count(*)::int AS used FROM commerce.order_items WHERE variant_id = ${id}
+        `
+        if (used > 0) {
+          await sql`UPDATE commerce.product_variants SET is_active = FALSE WHERE id = ${id}`
+          return json(req, { ok: true, archived: true })
+        }
+        await sql`DELETE FROM commerce.product_variants WHERE id = ${id}`
+        return json(req, { ok: true, deleted: true })
+      }
+
+      // Admin Payments Management
+      if (method === "GET" && route === "/admin/payments") {
+        const gateways = await sql`
+          SELECT id, name, channel, driver, currency, rate_per_credit, public_config, is_active, sort_order
+          FROM billing.payment_gateways ORDER BY sort_order ASC, id ASC
+        `
+        const bankAccounts = await sql`
+          SELECT id, bank_bin, bank_name, account_no, account_name, qr_template,
+                 daily_limit_vnd, current_daily_total, priority, is_active, status,
+                 (account_no = '0000123456789') AS is_demo
+          FROM billing.bank_receiving_accounts
+          ORDER BY priority ASC, created_at ASC
+        `
+        return json(req, {
+          gateways,
+          bank_accounts: bankAccounts.map((a) => ({
+            ...a,
+            daily_limit_vnd: Number(a.daily_limit_vnd),
+            current_daily_total: Number(a.current_daily_total),
+          })),
+          sepay_configured: Boolean(SEPAY_WEBHOOK_KEY),
+          webhook_url: `${SUPABASE_URL}/functions/v1/store-api/webhooks/sepay`,
+        })
+      }
+
+      if (method === "PATCH" && /^\/admin\/payments\/gateways\/[a-z0-9_]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const b = await req.json()
+        const [existing] = await sql<{ public_config: Record<string, unknown> }[]>`
+          SELECT public_config FROM billing.payment_gateways WHERE id = ${id}
+        `
+        if (!existing) return errRes(req, "Gateway not found", 404)
+        const mergedCfg =
+          typeof b.public_config === "object" && b.public_config
+            ? { ...(existing.public_config ?? {}), ...b.public_config }
+            : existing.public_config
+        const [gw] = await sql`
+          UPDATE billing.payment_gateways
+          SET name = COALESCE(${b.name ?? null}, name),
+              is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
+              public_config = ${JSON.stringify(mergedCfg)}::jsonb,
+              updated_at = timezone('utc'::text, now())
+          WHERE id = ${id}
+          RETURNING *
+        `
+        return json(req, { gateway: gw })
+      }
+
+      if (method === "POST" && route === "/admin/payments/bank-accounts") {
+        const b = await req.json()
+        const accId = String(b.id || `bank_${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_]/g, "_")
+        const [acc] = await sql`
+          INSERT INTO billing.bank_receiving_accounts (id, bank_bin, bank_name, account_no, account_name, qr_template, daily_limit_vnd, priority, is_active, status)
+          VALUES (
+            ${accId}, ${String(b.bank_bin).trim()}, ${String(b.bank_name).trim()},
+            ${String(b.account_no).trim()}, ${String(b.account_name).trim().toUpperCase()},
+            ${b.qr_template ?? "compact2"}, ${Number(b.daily_limit_vnd ?? 300000000)},
+            ${Number(b.priority ?? 1)}, ${b.is_active !== false}, 'active'
+          )
+          RETURNING *
+        `
+        return json(req, { bank_account: acc }, 201)
+      }
+
+      if (method === "PATCH" && /^\/admin\/payments\/bank-accounts\/[a-z0-9_-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const b = await req.json()
+        const [acc] = await sql`
+          UPDATE billing.bank_receiving_accounts
+          SET bank_bin = COALESCE(${b.bank_bin ? String(b.bank_bin).trim() : null}, bank_bin),
+              bank_name = COALESCE(${b.bank_name ? String(b.bank_name).trim() : null}, bank_name),
+              account_no = COALESCE(${b.account_no ? String(b.account_no).trim() : null}, account_no),
+              account_name = COALESCE(${b.account_name ? String(b.account_name).trim().toUpperCase() : null}, account_name),
+              daily_limit_vnd = COALESCE(${b.daily_limit_vnd !== undefined ? Number(b.daily_limit_vnd) : null}, daily_limit_vnd),
+              priority = COALESCE(${b.priority !== undefined ? Number(b.priority) : null}, priority),
+              is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              status = COALESCE(${b.status ?? null}, status),
+              updated_at = timezone('utc'::text, now())
+          WHERE id = ${id}
+          RETURNING *
+        `
+        return json(req, { bank_account: acc })
+      }
+
+      if (method === "DELETE" && /^\/admin\/payments\/bank-accounts\/[a-z0-9_-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        await sql`DELETE FROM billing.bank_receiving_accounts WHERE id = ${id}`
+        return json(req, { ok: true })
+      }
+
+      // Orders
       if (method === "GET" && route === "/admin/orders") {
-        const statusFilter = new URL(req.url).searchParams.get("status")
-        const orders = statusFilter && statusFilter !== "all"
-          ? await sql`
-              SELECT o.*, pi.transfer_code, pi.status AS intent_status, pi.pay_amount, pi.pay_currency
-              FROM commerce.orders o
-              LEFT JOIN billing.payment_intents pi ON pi.id = o.payment_intent_id
-              WHERE o.status::text = ${statusFilter}
-              ORDER BY o.created_at DESC LIMIT 100
-            `
-          : await sql`
-              SELECT o.*, pi.transfer_code, pi.status AS intent_status, pi.pay_amount, pi.pay_currency
-              FROM commerce.orders o
-              LEFT JOIN billing.payment_intents pi ON pi.id = o.payment_intent_id
-              ORDER BY o.created_at DESC LIMIT 100
-            `
+        const orders = await sql`
+          SELECT o.*, pi.transfer_code, pi.status AS intent_status, pi.pay_amount, pi.pay_currency
+          FROM commerce.orders o
+          LEFT JOIN billing.payment_intents pi ON pi.id = o.payment_intent_id
+          ORDER BY o.created_at DESC LIMIT 100
+        `
         const ids = orders.map((o) => o.id)
-        const items = ids.length
-          ? await sql`SELECT * FROM commerce.order_items WHERE order_id = ANY(${ids}::uuid[])`
-          : []
-        const deliveriesRaw = ids.length
-          ? await sql`SELECT * FROM commerce.order_deliveries WHERE order_id = ANY(${ids}::uuid[])`
-          : []
-        const deliveries = await Promise.all(
-          deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)),
-        )
+        const items = ids.length ? await sql`SELECT * FROM commerce.order_items WHERE order_id = ANY(${ids}::uuid[])` : []
+        const deliveriesRaw = ids.length ? await sql`SELECT * FROM commerce.order_deliveries WHERE order_id = ANY(${ids}::uuid[])` : []
+        const deliveries = await Promise.all(deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)))
         return json(req, {
           orders: orders.map((o) => ({
             ...o,
@@ -844,41 +1070,32 @@ Deno.serve(async (req: Request) => {
         })
       }
 
-      // Admin Confirm Payment (manual approve -> settle_payment_intent -> auto fulfill -> sync subscriptions)
+      // Confirm payment
       if (method === "POST" && /^\/admin\/orders\/[0-9a-f-]+\/confirm-payment$/i.test(route)) {
         const orderId = route.split("/")[3]
-        const [order] = await sql<{ id: string; order_code: string; payment_intent_id: string | null; buyer_email: string | null; total_credits: number; status: string }[]>`
-          SELECT id, order_code, payment_intent_id, buyer_email, total_credits, status
-          FROM commerce.orders WHERE id = ${orderId}
+        const [order] = await sql<{ id: string; order_code: string; payment_intent_id: string | null; buyer_email: string | null; total_credits: number }[]>`
+          SELECT id, order_code, payment_intent_id, buyer_email, total_credits FROM commerce.orders WHERE id = ${orderId}
         `
         if (!order) return errRes(req, "Order not found", 404)
         if (!order.payment_intent_id) return errRes(req, "Order has no payment_intent", 400)
 
         const [settled] = await sql<{ res: Record<string, unknown> }[]>`
           SELECT billing.settle_payment_intent(
-            ${order.payment_intent_id}::uuid,
-            NULL,
-            ${"manual_admin_" + Date.now()},
-            NULL,
-            ${JSON.stringify({ approved_by: user.email })}::jsonb,
-            TRUE
+            ${order.payment_intent_id}::uuid, NULL, ${"manual_admin_" + Date.now()}, NULL,
+            ${JSON.stringify({ approved_by: user.email })}::jsonb, TRUE
           ) AS res
         `
         const subsCreated = await syncSubscriptionsForOrder(order.id)
         const deliveriesRaw = await sql`SELECT * FROM commerce.order_deliveries WHERE order_id = ${order.id}`
-        const deliveries = await Promise.all(
-          deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)),
-        )
+        const deliveries = await Promise.all(deliveriesRaw.map((d) => decryptDeliveryRecord(d as Record<string, unknown>)))
 
         await sendTelegram(
           "notification",
           `<b>✅ Đã duyệt thanh toán: ${escapeHtml(order.order_code)}</b>\n` +
-            `Admin: ${escapeHtml(user.email)}\n` +
-            `Khách: ${escapeHtml(order.buyer_email ?? "")} | ${Number(order.total_credits)} Xu\n` +
+            `Admin: ${escapeHtml(user.email)}\nKhách: ${escapeHtml(order.buyer_email ?? "")} | ${Number(order.total_credits)} Xu\n` +
             `Đã giao: <b>${deliveries.length}</b> mục | Tạo/gia hạn gói: <b>${subsCreated}</b>`,
         )
 
-        // Email key delivery to buyer if serial_stock keys delivered
         const keyLines = deliveries
           .filter((d) => d.delivery_type === "serial_stock")
           .map((d) => (d.delivered_payload as Record<string, unknown>)?.secret_payload)
@@ -887,20 +1104,66 @@ Deno.serve(async (req: Request) => {
           await sendEmail(
             order.buyer_email,
             `[Operon Store] Giao hàng đơn ${order.order_code}`,
-            `<h3>Cảm ơn bạn đã đặt hàng tại Operon Store!</h3>` +
-              `<p>Mã đơn hàng: <strong>${escapeHtml(order.order_code)}</strong></p>` +
-              `<p>Danh sách key / tài khoản của bạn:</p>` +
-              `<pre style="background:#f4f4f5;padding:12px;border-radius:8px;">${keyLines.map(escapeHtml).join("\n")}</pre>` +
-              `<p>Tra cứu tại: <a href="https://store.tuquet.com">store.tuquet.com</a></p>`,
+            `<h3>Cảm ơn bạn đã đặt hàng tại Operon Store!</h3><p>Mã đơn: <strong>${escapeHtml(order.order_code)}</strong></p><pre style="background:#18181b;color:#f4f4f5;padding:12px;border-radius:8px;">${keyLines.map(escapeHtml).join("\n")}</pre>`,
           )
         }
-
         return json(req, { ok: true, settled: settled.res, subscriptions_synced: subsCreated, deliveries })
       }
 
-      // Admin Vault list
+      // Warranty replace key
+      if (method === "POST" && /^\/admin\/orders\/[0-9a-f-]+\/replace-key$/i.test(route)) {
+        const orderId = route.split("/")[3]
+        const b = await req.json()
+        const deliveryId = String(b.delivery_id ?? "")
+        if (!deliveryId) return errRes(req, "Thiếu delivery_id")
+
+        const [delivery] = await sql<{ id: string; order_id: string; order_item_id: string; stock_item_id: string | null }[]>`
+          SELECT id, order_id, order_item_id, stock_item_id FROM commerce.order_deliveries
+          WHERE id = ${deliveryId} AND order_id = ${orderId}
+        `
+        if (!delivery) return errRes(req, "Không tìm thấy bản giao hàng.", 404)
+        const [item] = await sql<{ variant_id: string }[]>`SELECT variant_id FROM commerce.order_items WHERE id = ${delivery.order_item_id}`
+        const [order] = await sql<{ order_code: string; buyer_email: string | null }[]>`SELECT order_code, buyer_email FROM commerce.orders WHERE id = ${orderId}`
+
+        const replacement = await sql.begin(async (tx) => {
+          const [nextKey] = await tx<{ id: string; secret_payload: string; public_hint: string }[]>`
+            SELECT id, secret_payload, public_hint FROM commerce.stock_items
+            WHERE variant_id = ${item.variant_id} AND status = 'available'
+            ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+          `
+          if (!nextKey) throw new Error("Kho key không còn key trống để đổi bảo hành.")
+          if (delivery.stock_item_id) {
+            await tx`UPDATE commerce.stock_items SET status = 'defective', updated_at = timezone('utc'::text, now()) WHERE id = ${delivery.stock_item_id}`
+          }
+          await tx`UPDATE commerce.stock_items SET status = 'sold', order_item_id = ${delivery.order_item_id}, sold_at = timezone('utc'::text, now()) WHERE id = ${nextKey.id}`
+          await tx`
+            UPDATE commerce.order_deliveries
+            SET stock_item_id = ${nextKey.id},
+                delivered_payload = jsonb_build_object('secret_payload', ${nextKey.secret_payload}, 'public_hint', ${nextKey.public_hint}, 'warranty_replaced_at', timezone('utc'::text, now()))
+            WHERE id = ${delivery.id}
+          `
+          await tx`
+            UPDATE commerce.product_variants
+            SET available_stock = (SELECT count(*)::int FROM commerce.stock_items WHERE variant_id = ${item.variant_id} AND status = 'available')
+            WHERE id = ${item.variant_id}
+          `
+          return nextKey
+        })
+
+        const plain = await decryptPayload(replacement.secret_payload)
+        if (order?.buyer_email) {
+          await sendEmail(
+            order.buyer_email,
+            `[Operon Store] Bảo hành đổi key đơn ${order.order_code}`,
+            `<h3>Đơn hàng ${escapeHtml(order.order_code)} đã được cấp key bảo hành mới</h3><pre style="background:#18181b;color:#f4f4f5;padding:12px;border-radius:8px;">${escapeHtml(plain)}</pre>`,
+          )
+        }
+        await sendTelegram("notification", `<b>🔁 Đã đổi key bảo hành</b>\nĐơn: <code>${escapeHtml(order?.order_code ?? "")}</code>\nAdmin: ${escapeHtml(user.email)}`)
+        return json(req, { ok: true, new_hint: replacement.public_hint })
+      }
+
+      // Vault list & bulk import
       if (method === "GET" && route === "/admin/vault") {
-        const variantId = new URL(req.url).searchParams.get("variant_id")
         const summary = await sql`
           SELECT pv.id AS variant_id, pv.sku, pv.name AS variant_name, p.name AS product_name,
                  pv.available_stock, pv.sold_count,
@@ -912,45 +1175,28 @@ Deno.serve(async (req: Request) => {
           WHERE pv.stock_mode = 'serialized'
           ORDER BY p.name ASC, pv.sort_order ASC
         `
-        const items = variantId
-          ? await sql`
-              SELECT id, variant_id, batch_code, public_hint, status, order_item_id, sold_at, created_at,
-                     (secret_payload LIKE 'enc:v1:%') AS is_encrypted
-              FROM commerce.stock_items
-              WHERE variant_id = ${variantId}
-              ORDER BY created_at DESC LIMIT 100
-            `
-          : await sql`
-              SELECT si.id, si.variant_id, pv.sku, si.batch_code, si.public_hint, si.status, si.sold_at, si.created_at,
-                     (si.secret_payload LIKE 'enc:v1:%') AS is_encrypted
-              FROM commerce.stock_items si
-              JOIN commerce.product_variants pv ON pv.id = si.variant_id
-              ORDER BY si.created_at DESC LIMIT 50
-            `
+        const items = await sql`
+          SELECT si.id, si.variant_id, pv.sku, si.batch_code, si.public_hint, si.status, si.sold_at, si.created_at,
+                 (si.secret_payload LIKE 'enc:v1:%') AS is_encrypted
+          FROM commerce.stock_items si
+          JOIN commerce.product_variants pv ON pv.id = si.variant_id
+          ORDER BY si.created_at DESC LIMIT 60
+        `
         return json(req, { summary, items })
       }
 
-      // Admin Vault Bulk Import (AES-256-GCM encrypted at rest!)
       if (method === "POST" && route === "/admin/vault/import") {
         const b = await req.json()
         const variantId = String(b.variant_id ?? "").trim()
         const batchCode = b.batch_code ? String(b.batch_code).trim() : `batch-${new Date().toISOString().slice(0, 10)}`
         const lines: string[] = Array.isArray(b.lines)
           ? b.lines.map((l: unknown) => String(l ?? "").trim()).filter(Boolean)
-          : String(b.raw_text ?? "")
-              .split(/\r?\n/)
-              .map((l) => l.trim())
-              .filter(Boolean)
-
-        if (!variantId || lines.length === 0) {
-          return errRes(req, "Cần chọn SKU và nhập ít nhất 1 dòng key/account.")
-        }
+          : String(b.raw_text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+        if (!variantId || lines.length === 0) return errRes(req, "Cần chọn SKU và nhập ít nhất 1 dòng key/account.")
 
         const [variant] = await sql<{ id: string; sku: string; name: string; product_name: string; price_credits: number }[]>`
           SELECT pv.id, pv.sku, pv.name, p.name AS product_name, pv.price_credits
-          FROM commerce.product_variants pv
-          JOIN commerce.products p ON p.id = pv.product_id
-          WHERE pv.id = ${variantId}
+          FROM commerce.product_variants pv JOIN commerce.products p ON p.id = pv.product_id WHERE pv.id = ${variantId}
         `
         if (!variant) return errRes(req, "Không tìm thấy biến thể sản phẩm.", 404)
 
@@ -964,77 +1210,47 @@ Deno.serve(async (req: Request) => {
           `
           imported++
         }
-
         const [{ cnt }] = await sql<{ cnt: number }[]>`
           SELECT count(*)::int AS cnt FROM commerce.stock_items WHERE variant_id = ${variantId} AND status = 'available'
         `
-        await sql`
-          UPDATE commerce.product_variants SET available_stock = ${cnt}, updated_at = timezone('utc'::text, now())
-          WHERE id = ${variantId}
-        `
-
+        await sql`UPDATE commerce.product_variants SET available_stock = ${cnt}, updated_at = timezone('utc'::text, now()) WHERE id = ${variantId}`
         if (b.announce_telegram) {
           await sendTelegram(
             "announcement",
-            `<b>📦 Vừa restock hàng mới!</b>\n` +
-              `Sản phẩm: <b>${escapeHtml(variant.product_name)} — ${escapeHtml(variant.name)}</b>\n` +
-              `Số lượng sẵn kho: <b>${cnt}</b> | Giá: <b>${formatVnd(Number(variant.price_credits))}</b>\n` +
-              `Mua ngay tại: https://store.tuquet.com`,
+            `<b>📦 Vừa restock hàng mới!</b>\n<b>${escapeHtml(variant.product_name)} — ${escapeHtml(variant.name)}</b>\nSẵn kho: <b>${cnt}</b> | Giá: <b>${formatVnd(Number(variant.price_credits))}</b>\n👉 https://store.tuquet.com`,
           )
         }
-
         return json(req, { ok: true, imported, available_stock: cnt, batch_code: batchCode })
       }
 
-      // Admin Subscriptions list
+      // Subscriptions
       if (method === "GET" && route === "/admin/subscriptions") {
         const subs = await sql`
           SELECT * FROM commerce.customer_subscriptions
-          ORDER BY
-            CASE status
-              WHEN 'pending_provision' THEN 1
-              WHEN 'expiring_soon' THEN 2
-              WHEN 'active' THEN 3
-              WHEN 'expired' THEN 4
-              ELSE 5
-            END,
-            created_at DESC
+          ORDER BY CASE status WHEN 'pending_provision' THEN 1 WHEN 'expiring_soon' THEN 2 WHEN 'active' THEN 3 WHEN 'expired' THEN 4 ELSE 5 END, created_at DESC
           LIMIT 150
         `
         return json(req, { subscriptions: subs })
       }
 
-      // Admin Activate / Extend subscription
       if (method === "POST" && /^\/admin\/subscriptions\/[0-9a-f-]+\/activate$/i.test(route)) {
         const subId = route.split("/")[3]
         const b = await req.json().catch(() => ({}))
         const [sub] = await sql<{
-          id: string
-          buyer_email: string
-          product_name: string
-          variant_name: string
-          target_account: string
-          duration_months: number
-          status: string
-          started_at: string | null
-          expires_at: string | null
-          last_order_id: string | null
-          last_order_code: string | null
+          id: string; buyer_email: string; product_name: string; variant_name: string; target_account: string;
+          duration_months: number; status: string; started_at: string | null; expires_at: string | null;
+          last_order_id: string | null; last_order_code: string | null;
         }[]>`SELECT * FROM commerce.customer_subscriptions WHERE id = ${subId}`
         if (!sub) return errRes(req, "Không tìm thấy subscription.", 404)
 
         const extraMonths = Number(b.add_months ?? 0)
         const now = new Date()
-        let startedAt = sub.started_at ? new Date(sub.started_at) : now
-        let expiresAt: Date
-        if (b.expires_at) {
-          expiresAt = new Date(String(b.expires_at))
-        } else if (sub.status === "pending_provision" && !sub.expires_at) {
-          expiresAt = addMonths(now, sub.duration_months + extraMonths)
-        } else {
-          const base = sub.expires_at && new Date(sub.expires_at) > now ? new Date(sub.expires_at) : now
-          expiresAt = addMonths(base, extraMonths > 0 ? extraMonths : sub.duration_months)
-        }
+        const startedAt = sub.started_at ? new Date(sub.started_at) : now
+        const expiresAt = b.expires_at
+          ? new Date(String(b.expires_at))
+          : sub.status === "pending_provision" && !sub.expires_at
+            ? addMonths(now, sub.duration_months + extraMonths)
+            : addMonths(sub.expires_at && new Date(sub.expires_at) > now ? new Date(sub.expires_at) : now, extraMonths > 0 ? extraMonths : sub.duration_months)
 
         const [updated] = await sql`
           UPDATE commerce.customer_subscriptions
@@ -1050,39 +1266,26 @@ Deno.serve(async (req: Request) => {
           INSERT INTO commerce.subscription_logs (subscription_id, action, months_added, order_id, order_code, note, actor_id)
           VALUES (${subId}, 'activated', ${extraMonths}, ${sub.last_order_id}, ${sub.last_order_code}, ${b.admin_note ?? "Admin kích hoạt"}, ${user.id})
         `
-
         await sendTelegram(
           "notification",
-          `<b>🟢 Đã kích hoạt gói: ${escapeHtml(sub.product_name)}</b>\n` +
-            `Tài khoản: <code>${escapeHtml(sub.target_account)}</code>\n` +
-            `Hết hạn: <b>${expiresAt.toISOString().slice(0, 10)}</b>\n` +
-            `Admin: ${escapeHtml(user.email)}`,
+          `<b>🟢 Đã kích hoạt: ${escapeHtml(sub.product_name)}</b>\nTK: <code>${escapeHtml(sub.target_account)}</code>\nHết hạn: <b>${expiresAt.toISOString().slice(0, 10)}</b>`,
         )
-
         if (b.send_email !== false && sub.buyer_email) {
           await sendEmail(
             sub.buyer_email,
             `[Operon Store] Gói ${sub.product_name} đã được kích hoạt`,
-            `<h3>Gói dịch vụ của bạn đã sẵn sàng!</h3>` +
-              `<p>Gói: <strong>${escapeHtml(sub.product_name)} (${escapeHtml(sub.variant_name)})</strong></p>` +
-              `<p>Tài khoản áp dụng: <code>${escapeHtml(sub.target_account)}</code></p>` +
-              `<p>Ngày hết hạn: <strong>${expiresAt.toISOString().slice(0, 10)}</strong></p>` +
-              `<p>Quản lý & gia hạn tại: <a href="https://store.tuquet.com/account">store.tuquet.com/account</a></p>`,
+            `<h3>Gói dịch vụ của bạn đã sẵn sàng!</h3><p>Gói: <strong>${escapeHtml(sub.product_name)} (${escapeHtml(sub.variant_name)})</strong></p><p>Tài khoản: <code>${escapeHtml(sub.target_account)}</code></p><p>Hết hạn: <strong>${expiresAt.toISOString().slice(0, 10)}</strong></p>`,
           )
         }
-
         return json(req, { ok: true, subscription: updated })
       }
 
-      // Admin Send Announcement to Group Announcement
+      // Announcement
       if (method === "POST" && route === "/admin/announce") {
         const b = await req.json()
         const message = String(b.message ?? "").trim()
         if (!message) return errRes(req, "Nội dung thông báo trống.")
-        const ok = await sendTelegram(
-          "announcement",
-          `<b>📢 Operon Store</b>\n\n${escapeHtml(message)}\n\n👉 https://store.tuquet.com`,
-        )
+        const ok = await sendTelegram("announcement", `<b>📢 Operon Store</b>\n\n${escapeHtml(message)}\n\n👉 https://store.tuquet.com`)
         return json(req, { ok })
       }
 
@@ -1090,7 +1293,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // -------------------------------------------------------------------------
-    // SePay / Bank Auto-Confirm Webhook
+    // SePay Webhook
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/webhooks/sepay") {
       if (!SEPAY_WEBHOOK_KEY) return errRes(req, "Webhook chưa cấu hình SEPAY_WEBHOOK_KEY", 503)
@@ -1103,25 +1306,17 @@ Deno.serve(async (req: Request) => {
       const match = content.toUpperCase().match(/\bTQ[0-9A-F]{6}\b/)
       if (!txId || !match) return json(req, { ok: true, ignored: true })
       const transferCode = match[0]
-
       const inserted = await sql`
         INSERT INTO commerce.webhook_events (provider, external_tx_id, transfer_code, amount, payload)
         VALUES ('sepay', ${txId}, ${transferCode}, ${amount}, ${JSON.stringify(payload)}::jsonb)
-        ON CONFLICT (provider, external_tx_id) DO NOTHING
-        RETURNING id
+        ON CONFLICT (provider, external_tx_id) DO NOTHING RETURNING id
       `
       if (inserted.length === 0) return json(req, { ok: true, duplicate: true })
-
       const [settled] = await sql<{ res: { intent_id?: string; target_id?: string } }[]>`
         SELECT billing.settle_payment_intent(NULL, ${transferCode}, ${txId}, ${amount}, ${JSON.stringify(payload)}::jsonb, FALSE) AS res
       `
-      if (settled?.res?.target_id) {
-        await syncSubscriptionsForOrder(settled.res.target_id)
-      }
-      await sendTelegram(
-        "notification",
-        `<b>💸 VietQR tự động khớp: <code>${transferCode}</code></b>\nSố tiền: ${new Intl.NumberFormat("vi-VN").format(amount)}đ`,
-      )
+      if (settled?.res?.target_id) await syncSubscriptionsForOrder(settled.res.target_id)
+      await sendTelegram("notification", `<b>💸 VietQR tự động khớp: <code>${transferCode}</code></b>\nSố tiền: ${new Intl.NumberFormat("vi-VN").format(amount)}đ`)
       return json(req, { ok: true, settled: settled?.res })
     }
 

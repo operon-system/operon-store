@@ -1,3 +1,4 @@
+import { useState } from "react"
 import {
   ShoppingBag,
   Search,
@@ -5,6 +6,8 @@ import {
   Shield,
   Package,
   Coins,
+  Menu,
+  X,
 } from "lucide-react"
 import type { MeResponse } from "../lib/types"
 import { formatXu } from "../lib/format"
@@ -18,59 +21,57 @@ interface NavbarProps {
 }
 
 export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarProps) {
+  const [mobileOpen, setMobileOpen] = useState(false)
   const walletBalance = me?.wallets?.[0]?.balance_credits
+
+  const go = (path: string) => {
+    setMobileOpen(false)
+    navigate(path)
+  }
+
+  const isStoreActive = route === "/" || route.startsWith("/p/")
   const linkCls = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+    `inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${
       active
-        ? "bg-zinc-900 text-white"
-        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
+        ? "bg-white/[0.08] text-zinc-50"
+        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
     }`
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#09090B]/85 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <button
-          onClick={() => navigate("/")}
+          id="nav-brand"
+          onClick={() => go("/")}
           className="flex items-center gap-2.5 text-left"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-950 text-white shadow-sm">
-            <span className="mono text-sm font-bold">O</span>
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-zinc-900 text-zinc-50">
+            <span className="mono text-xs font-bold tracking-tight">OP</span>
           </div>
           <div className="leading-tight">
-            <div className="text-sm font-semibold tracking-tight text-zinc-950">
+            <div className="text-[13px] font-semibold tracking-tight text-zinc-50">
               Operon Store
             </div>
-            <div className="text-[11px] font-medium text-zinc-500">
-              store.tuquet.com
-            </div>
+            <div className="mono text-[10px] text-zinc-500">store.tuquet.com</div>
           </div>
         </button>
 
-        <nav className="hidden items-center gap-1 md:flex">
-          <button onClick={() => navigate("/")} className={linkCls(route === "/")}>
-            <Package className="h-4 w-4" />
+        <nav className="hidden items-center gap-1 md:flex" aria-label="Điều hướng chính">
+          <button id="nav-products" onClick={() => go("/")} className={linkCls(isStoreActive)}>
+            <Package className="h-3.5 w-3.5" />
             Sản phẩm
           </button>
-          <button
-            onClick={() => navigate("/lookup")}
-            className={linkCls(route === "/lookup")}
-          >
-            <Search className="h-4 w-4" />
+          <button id="nav-lookup" onClick={() => go("/lookup")} className={linkCls(route === "/lookup")}>
+            <Search className="h-3.5 w-3.5" />
             Tra cứu đơn
           </button>
-          <button
-            onClick={() => navigate("/account")}
-            className={linkCls(route === "/account")}
-          >
-            <User className="h-4 w-4" />
+          <button id="nav-account" onClick={() => go("/account")} className={linkCls(route === "/account")}>
+            <User className="h-3.5 w-3.5" />
             Tài khoản
           </button>
           {me?.is_admin && (
-            <button
-              onClick={() => navigate("/admin")}
-              className={linkCls(route === "/admin")}
-            >
-              <Shield className="h-4 w-4" />
+            <button id="nav-admin" onClick={() => go("/admin")} className={linkCls(route === "/admin")}>
+              <Shield className="h-3.5 w-3.5 text-emerald-400" />
               Quản trị
             </button>
           )}
@@ -79,8 +80,8 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
         <div className="flex items-center gap-2">
           {me && walletBalance !== undefined && (
             <button
-              onClick={() => navigate("/account")}
-              className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 sm:inline-flex"
+              onClick={() => go("/account")}
+              className="hidden items-center gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/15 sm:inline-flex"
               title="Số dư Ví Xu nội bộ"
             >
               <Coins className="h-3.5 w-3.5" />
@@ -89,37 +90,55 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
           )}
 
           <button
-            onClick={() => navigate("/account")}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 md:hidden"
-            aria-label="Tài khoản"
-          >
-            <User className="h-4 w-4" />
-          </button>
-
-          {me?.is_admin && (
-            <button
-              onClick={() => navigate("/admin")}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 md:hidden"
-              aria-label="Quản trị"
-            >
-              <Shield className="h-4 w-4" />
-            </button>
-          )}
-
-          <button
+            id="nav-cart"
             onClick={onOpenCart}
-            className="relative inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-900 shadow-sm transition-colors hover:border-zinc-300 hover:bg-zinc-50"
+            className="relative inline-flex h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[13px] font-medium text-zinc-100 transition-colors hover:border-white/20 hover:bg-white/[0.07]"
           >
-            <ShoppingBag className="h-4 w-4" />
+            <ShoppingBag className="h-4 w-4 text-zinc-300" />
             <span className="hidden sm:inline">Giỏ hàng</span>
             {cartCount > 0 && (
-              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white">
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-bold text-zinc-950">
                 {cartCount}
               </span>
             )}
           </button>
+
+          <button
+            id="nav-mobile-toggle"
+            onClick={() => setMobileOpen((v) => !v)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-200 hover:bg-white/[0.07] md:hidden"
+            aria-label={mobileOpen ? "Đóng menu" : "Mở menu"}
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
       </div>
+
+      {mobileOpen && (
+        <div className="border-t border-white/[0.07] bg-[#0D0D10] px-4 py-3 md:hidden">
+          <div className="flex flex-col gap-1">
+            <button onClick={() => go("/")} className={`w-full justify-start ${linkCls(isStoreActive)}`}>
+              <Package className="h-4 w-4" />
+              Sản phẩm
+            </button>
+            <button onClick={() => go("/lookup")} className={`w-full justify-start ${linkCls(route === "/lookup")}`}>
+              <Search className="h-4 w-4" />
+              Tra cứu đơn
+            </button>
+            <button onClick={() => go("/account")} className={`w-full justify-start ${linkCls(route === "/account")}`}>
+              <User className="h-4 w-4" />
+              Tài khoản
+            </button>
+            {me?.is_admin && (
+              <button onClick={() => go("/admin")} className={`w-full justify-start ${linkCls(route === "/admin")}`}>
+                <Shield className="h-4 w-4 text-emerald-400" />
+                Quản trị
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   )
 }

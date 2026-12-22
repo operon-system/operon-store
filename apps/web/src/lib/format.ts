@@ -2,6 +2,10 @@ export function formatVndFromXu(xu: number): string {
   return new Intl.NumberFormat("vi-VN").format(Math.round(xu * 1000)) + "đ"
 }
 
+export function formatVnd(vnd: number): string {
+  return new Intl.NumberFormat("vi-VN").format(Math.round(vnd)) + "đ"
+}
+
 export function formatXu(xu: number): string {
   return new Intl.NumberFormat("vi-VN").format(Math.round(xu)) + " Xu"
 }
@@ -26,38 +30,43 @@ export function formatDateTime(iso: string | null | undefined): string {
   })
 }
 
+export function discountPercent(price: number, compareAt: number | null | undefined): number {
+  if (!compareAt || compareAt <= price) return 0
+  return Math.round(((compareAt - price) / compareAt) * 100)
+}
+
 export function orderStatusMeta(status: string): { label: string; className: string } {
   switch (status) {
     case "completed":
-      return { label: "Hoàn thành", className: "bg-emerald-50 text-emerald-700 border-emerald-200" }
+      return { label: "Hoàn thành", className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" }
     case "paid":
-      return { label: "Đã thanh toán", className: "bg-blue-50 text-blue-700 border-blue-200" }
+      return { label: "Đã thanh toán", className: "bg-sky-500/10 text-sky-400 border-sky-500/20" }
     case "pending_payment":
-      return { label: "Chờ thanh toán", className: "bg-amber-50 text-amber-700 border-amber-200" }
+      return { label: "Chờ thanh toán", className: "bg-amber-500/10 text-amber-400 border-amber-500/20" }
     case "manual_review":
-      return { label: "Chờ duyệt", className: "bg-orange-50 text-orange-700 border-orange-200" }
+      return { label: "Chờ duyệt", className: "bg-orange-500/10 text-orange-400 border-orange-500/20" }
     case "failed":
     case "cancelled":
-      return { label: "Đã hủy / Lỗi", className: "bg-rose-50 text-rose-700 border-rose-200" }
+      return { label: "Đã hủy / Lỗi", className: "bg-rose-500/10 text-rose-400 border-rose-500/20" }
     default:
-      return { label: status, className: "bg-zinc-100 text-zinc-700 border-zinc-200" }
+      return { label: status, className: "bg-white/5 text-zinc-300 border-white/10" }
   }
 }
 
 export function subStatusMeta(status: string): { label: string; className: string } {
   switch (status) {
     case "active":
-      return { label: "Đang hoạt động", className: "bg-emerald-50 text-emerald-700 border-emerald-200" }
+      return { label: "Đang hoạt động", className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" }
     case "pending_provision":
-      return { label: "Chờ kích hoạt", className: "bg-amber-50 text-amber-700 border-amber-200" }
+      return { label: "Chờ kích hoạt", className: "bg-amber-500/10 text-amber-400 border-amber-500/20" }
     case "expiring_soon":
-      return { label: "Sắp hết hạn", className: "bg-orange-50 text-orange-700 border-orange-200" }
+      return { label: "Sắp hết hạn", className: "bg-orange-500/10 text-orange-400 border-orange-500/20" }
     case "expired":
-      return { label: "Đã hết hạn", className: "bg-rose-50 text-rose-700 border-rose-200" }
+      return { label: "Đã hết hạn", className: "bg-rose-500/10 text-rose-400 border-rose-500/20" }
     case "canceled":
-      return { label: "Đã hủy", className: "bg-zinc-100 text-zinc-600 border-zinc-200" }
+      return { label: "Đã hủy", className: "bg-white/5 text-zinc-400 border-white/10" }
     default:
-      return { label: status, className: "bg-zinc-100 text-zinc-700 border-zinc-200" }
+      return { label: status, className: "bg-white/5 text-zinc-300 border-white/10" }
   }
 }
 
@@ -69,3 +78,24 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   }
 }
+
+export const HERO_ARTWORK_URL =
+  "https://dswhacsoaxgpfnkaxnhz.supabase.co/storage/v1/object/public/store-media/hero/hero-showcase.jpg"
+
+export const VIETNAM_BANKS = [
+  { bin: "970422", name: "MBBank" },
+  { bin: "970436", name: "Vietcombank" },
+  { bin: "970407", name: "Techcombank" },
+  { bin: "970416", name: "ACB" },
+  { bin: "970432", name: "VPBank" },
+  { bin: "970423", name: "TPBank" },
+  { bin: "970418", name: "BIDV" },
+  { bin: "970415", name: "VietinBank" },
+  { bin: "970403", name: "Sacombank" },
+  { bin: "970441", name: "VIB" },
+  { bin: "970443", name: "SHB" },
+  { bin: "970437", name: "HDBank" },
+  { bin: "970448", name: "OCB" },
+  { bin: "970426", name: "MSB" },
+  { bin: "970405", name: "Agribank" },
+]

@@ -84,7 +84,7 @@ export function AccountPage({
       } else {
         const { error } = await supabase.auth.signUp({ email, password })
         if (error) throw error
-        setAuthMsg("Đã tạo tài khoản! Kiểm tra email xác nhận (hoặc đăng nhập ngay nếu không yêu cầu verify).")
+        setAuthMsg("Đã tạo tài khoản! Kiểm tra email xác nhận (hoặc đăng nhập ngay nếu không yêu cầu xác thực).")
       }
     } catch (err) {
       setAuthErr(err instanceof Error ? err.message : "Đăng nhập thất bại.")
@@ -96,28 +96,28 @@ export function AccountPage({
   if (!me) {
     return (
       <div className="mx-auto max-w-md pb-20">
-        <div className="rounded-3xl border border-zinc-200 bg-white p-7 shadow-sm">
-          <h1 className="text-xl font-bold text-zinc-950">
+        <div className="surface-card rounded-2xl p-7">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
             {authMode === "signin" ? "Đăng nhập Operon ID" : "Đăng ký tài khoản mới"}
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
-            Dùng chung tài khoản hệ sinh thái Operon để quản lý Ví Xu, key đã mua và lịch gia hạn.
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+            Dùng chung tài khoản hệ sinh thái Operon để quản lý Ví Xu, key đã mua và lịch gia hạn tự động.
           </p>
 
           <form onSubmit={handleAuth} className="mt-6 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Email</label>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@domain.com"
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-950 focus:bg-white"
+                className="input-dark"
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Mật khẩu</label>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">Mật khẩu</label>
               <input
                 type="password"
                 required
@@ -125,27 +125,23 @@ export function AccountPage({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-950 focus:bg-white"
+                className="input-dark"
               />
             </div>
 
             {authErr && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 {authErr}
               </div>
             )}
             {authMsg && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300">
                 {authMsg}
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full rounded-xl bg-zinc-950 py-3 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
-            >
+            <button type="submit" disabled={authLoading} className="btn-primary w-full !py-3">
               {authLoading ? "Đang xử lý..." : authMode === "signin" ? "Đăng nhập" : "Tạo tài khoản"}
             </button>
           </form>
@@ -156,7 +152,7 @@ export function AccountPage({
               setAuthErr("")
               setAuthMsg("")
             }}
-            className="mt-4 w-full text-center text-xs font-medium text-zinc-600 hover:text-zinc-950"
+            className="mt-4 w-full text-center text-xs text-zinc-400 transition-colors hover:text-zinc-100"
           >
             {authMode === "signin"
               ? "Chưa có tài khoản? Đăng ký ngay"
@@ -169,44 +165,41 @@ export function AccountPage({
 
   return (
     <div className="space-y-6 pb-20">
-      <div className="flex flex-col gap-4 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="surface-card flex flex-col gap-4 rounded-2xl p-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-zinc-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold text-zinc-50">
               {me.profile?.full_name || me.user.email}
             </h1>
             {me.is_admin && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
                 <Shield className="h-3 w-3" /> Superadmin
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-zinc-500">{me.user.email}</p>
+          <p className="mt-0.5 text-xs text-zinc-400">{me.user.email}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {me.wallets.map((w) => (
             <div
               key={w.tenant_id}
-              className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2"
+              className="flex items-center gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2"
             >
-              <Coins className="h-4 w-4 text-emerald-600" />
+              <Coins className="h-4 w-4 text-emerald-400" />
               <div>
-                <div className="text-[10px] font-medium uppercase text-emerald-700">
+                <div className="text-[10px] uppercase tracking-wider text-emerald-400">
                   {w.tenant_name}
                 </div>
-                <div className="text-sm font-bold text-emerald-950">
+                <div className="mono text-sm font-semibold text-zinc-50">
                   {formatXu(w.balance_credits)}
                 </div>
               </div>
             </div>
           ))}
           {me.is_admin && (
-            <button
-              onClick={() => navigate("/admin")}
-              className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
-            >
-              Vào trang Quản trị
+            <button onClick={() => navigate("/admin")} className="btn-primary !px-3.5 !py-2 !text-xs">
+              Vào Merchant Studio
             </button>
           )}
           <button
@@ -214,7 +207,7 @@ export function AccountPage({
               await supabase.auth.signOut()
               onAuthChange()
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+            className="btn-secondary !px-3.5 !py-2 !text-xs"
           >
             <LogOut className="h-3.5 w-3.5" />
             Đăng xuất
@@ -222,12 +215,14 @@ export function AccountPage({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-zinc-200 bg-white p-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#111114] p-1">
           <button
             onClick={() => setTab("subs")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-              tab === "subs" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              tab === "subs"
+                ? "bg-zinc-50 text-zinc-950"
+                : "text-zinc-400 hover:text-zinc-100"
             }`}
           >
             <CalendarClock className="h-3.5 w-3.5" />
@@ -235,18 +230,17 @@ export function AccountPage({
           </button>
           <button
             onClick={() => setTab("orders")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
-              tab === "orders" ? "bg-zinc-950 text-white" : "text-zinc-600 hover:text-zinc-950"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              tab === "orders"
+                ? "bg-zinc-50 text-zinc-950"
+                : "text-zinc-400 hover:text-zinc-100"
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
             Đơn hàng &amp; Key ({orders.length})
           </button>
         </div>
-        <button
-          onClick={loadAccountData}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-        >
+        <button onClick={loadAccountData} className="btn-secondary !px-3 !py-1.5 !text-xs">
           <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? "animate-spin" : ""}`} />
           Làm mới
         </button>
@@ -255,7 +249,7 @@ export function AccountPage({
       {tab === "subs" && (
         <div className="space-y-3">
           {subs.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center text-sm text-zinc-500">
+            <div className="surface-card rounded-2xl p-10 text-center text-sm text-zinc-400">
               Bạn chưa có gói thuê bao theo tháng nào.
             </div>
           ) : (
@@ -264,21 +258,24 @@ export function AccountPage({
               return (
                 <div
                   key={s.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-5 sm:flex-row sm:items-center"
+                  className="surface-card flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-zinc-950">{s.product_name}</span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.className}`}>
+                      <span className="text-sm font-semibold text-zinc-100">{s.product_name}</span>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${st.className}`}
+                      >
                         {st.label}
                       </span>
                     </div>
-                    <div className="mt-1 text-xs text-zinc-500">
-                      {s.variant_name} · TK: <span className="mono font-medium text-zinc-800">{s.target_account}</span>
+                    <div className="mt-1.5 text-xs text-zinc-400">
+                      {s.variant_name} · TK:{" "}
+                      <span className="mono font-medium text-zinc-200">{s.target_account}</span>
                     </div>
                     <div className="mt-1 text-xs text-zinc-500">
                       Bắt đầu: {formatDate(s.started_at)} · Hết hạn:{" "}
-                      <span className="font-semibold text-zinc-900">{formatDate(s.expires_at)}</span>
+                      <span className="font-medium text-zinc-200">{formatDate(s.expires_at)}</span>
                     </div>
                   </div>
                   <button
@@ -297,7 +294,7 @@ export function AccountPage({
                         renew_subscription_id: s.id,
                       })
                     }
-                    className="shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="btn-accent shrink-0 !px-4 !py-2 !text-xs"
                   >
                     Gia hạn thêm
                   </button>
@@ -311,7 +308,7 @@ export function AccountPage({
       {tab === "orders" && (
         <div className="space-y-3">
           {orders.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center text-sm text-zinc-500">
+            <div className="surface-card rounded-2xl p-10 text-center text-sm text-zinc-400">
               Bạn chưa có đơn hàng nào.
             </div>
           ) : (
@@ -321,22 +318,24 @@ export function AccountPage({
                 (d) => typeof d.delivered_payload?.secret_payload === "string",
               )
               return (
-                <div key={o.id} className="rounded-2xl border border-zinc-200 bg-white p-5">
+                <div key={o.id} className="surface-card rounded-2xl p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="mono text-sm font-bold text-zinc-950">{o.order_code}</span>
-                      <span className="ml-2 text-xs text-zinc-400">{formatDateTime(o.created_at)}</span>
+                      <span className="mono text-sm font-semibold text-zinc-100">{o.order_code}</span>
+                      <span className="ml-2.5 text-xs text-zinc-500">{formatDateTime(o.created_at)}</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-zinc-950">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-sm font-semibold text-zinc-50">
                         {formatVndFromXu(o.total_credits)}
                       </span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.className}`}>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${st.className}`}
+                      >
                         {st.label}
                       </span>
                     </div>
                   </div>
-                  <div className="mt-2 space-y-1 text-xs text-zinc-600">
+                  <div className="mt-2.5 space-y-1 text-xs text-zinc-400">
                     {(o.items ?? []).map((it) => (
                       <div key={it.id}>
                         • {it.product_name} — {it.variant_name} × {it.quantity}
@@ -344,18 +343,21 @@ export function AccountPage({
                     ))}
                   </div>
                   {keyDeliveries.length > 0 && (
-                    <div className="mt-3 space-y-2 border-t border-zinc-100 pt-3">
+                    <div className="mt-3.5 space-y-2 border-t border-white/[0.06] pt-3.5">
                       {keyDeliveries.map((d) => {
                         const val = String(d.delivered_payload.secret_payload ?? "")
                         const show = revealed[d.id]
                         return (
-                          <div key={d.id} className="flex items-center gap-2 rounded-xl bg-zinc-50 px-3 py-2">
-                            <code className="mono flex-1 break-all text-xs font-semibold text-zinc-900">
+                          <div
+                            key={d.id}
+                            className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0D0D10] px-3 py-2"
+                          >
+                            <code className="mono flex-1 break-all text-xs font-medium text-emerald-300">
                               {show ? val : "••••••••••••••••••••••••"}
                             </code>
                             <button
                               onClick={() => setRevealed((r) => ({ ...r, [d.id]: !r[d.id] }))}
-                              className="rounded-lg p-1.5 text-zinc-500 hover:bg-white hover:text-zinc-900"
+                              className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
                               title={show ? "Ẩn" : "Hiện"}
                             >
                               {show ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -367,7 +369,7 @@ export function AccountPage({
                                   setTimeout(() => setCopiedId(""), 1500)
                                 }
                               }}
-                              className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="btn-secondary !px-2.5 !py-1 !text-[11px]"
                             >
                               {copiedId === d.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                             </button>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
 import { Navbar } from "./components/Navbar"
 import { CartDrawer } from "./components/CartDrawer"
-import { ProductModal } from "./components/ProductModal"
 import { StoreHome } from "./pages/StoreHome"
+import { ProductDetailPage } from "./pages/ProductDetailPage"
 import { CheckoutPage } from "./pages/CheckoutPage"
 import { LookupPage } from "./pages/LookupPage"
 import { AccountPage } from "./pages/AccountPage"
@@ -38,7 +38,6 @@ export function App() {
   const [me, setMe] = useState<MeResponse | null>(null)
   const [cart, setCart] = useState<CartItem[]>(readStoredCart)
   const [cartOpen, setCartOpen] = useState(false)
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
 
   const navigate = useCallback((path: string) => {
     if (window.location.pathname !== path) {
@@ -113,6 +112,7 @@ export function App() {
         next[idx] = {
           ...next[idx],
           quantity: next[idx].quantity + item.quantity,
+          thumbnail_url: item.thumbnail_url ?? next[idx].thumbnail_url,
           target_account: item.target_account ?? next[idx].target_account,
           renew_subscription_id: item.renew_subscription_id ?? next[idx].renew_subscription_id,
         }
@@ -129,17 +129,27 @@ export function App() {
   }
 
   const handleRenewSubscription = (subItem: CartItem) => {
-    const matchedVariant = products
-      .flatMap((p) => p.variants)
-      .find((v) => v.id === subItem.variant_id)
-    const price = matchedVariant?.price_credits ?? subItem.price_credits
-    addToCart({ ...subItem, price_credits: price, sku: matchedVariant?.sku ?? subItem.sku }, true)
+    const matchedProduct = products.find((p) => p.id === subItem.product_id)
+    const matchedVariant = matchedProduct?.variants.find((v) => v.id === subItem.variant_id)
+    addToCart(
+      {
+        ...subItem,
+        price_credits: matchedVariant?.price_credits ?? subItem.price_credits,
+        sku: matchedVariant?.sku ?? subItem.sku,
+        thumbnail_url: matchedProduct?.thumbnail_url ?? subItem.thumbnail_url,
+        product_slug: matchedProduct?.slug ?? subItem.product_slug,
+      },
+      true,
+    )
   }
 
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0)
+  const productMatch = route.match(/^\/p\/([a-z0-9-]+)\/?$/i)
+  const productSlug = productMatch ? decodeURIComponent(productMatch[1]) : null
+  const matchedProduct = productSlug ? products.find((p) => p.slug === productSlug) ?? null : null
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-[#09090B] text-zinc-100">
       <Navbar
         route={route}
         navigate={navigate}
@@ -149,7 +159,14 @@ export function App() {
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-8 sm:px-6">
-        {route === "/checkout" ? (
+        {productSlug ? (
+          <ProductDetailPage
+            slug={productSlug}
+            fallbackProduct={matchedProduct}
+            navigate={navigate}
+            onAddToCart={addToCart}
+          />
+        ) : route === "/checkout" ? (
           <CheckoutPage
             items={cart}
             gateways={gateways}
@@ -182,29 +199,52 @@ export function App() {
             products={products}
             loading={loading}
             error={error}
-            onSelectProduct={setSelectedProduct}
+            onOpenProduct={(slug) => navigate(`/p/${slug}`)}
+            onGoLookup={() => navigate("/lookup")}
             onRetry={loadCatalog}
           />
         )}
       </main>
 
-      <footer className="border-t border-zinc-200/80 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:px-6">
-          <div>
-            © {new Date().getFullYear()} <span className="font-semibold text-zinc-800">Operon Store</span> · Hệ sinh thái Operon
+      <footer className="border-t border-white/[0.08] bg-[#09090B]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-7 text-xs text-zinc-500 sm:flex-row sm:px-6">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span>
+              © {new Date().getFullYear()}{" "}
+              <span className="font-medium text-zinc-200">Operon Store</span> · Hệ sinh thái Operon
+            </span>
           </div>
-          <div className="flex items-center gap-4">
-            <button onClick={() => navigate("/lookup")} className="hover:text-zinc-950">
+          <div className="flex flex-wrap items-center justify-center gap-5">
+            <button
+              onClick={() => navigate("/")}
+              className="transition-colors hover:text-zinc-200"
+            >
+              Sản phẩm
+            </button>
+            <button
+              onClick={() => navigate("/lookup")}
+              className="transition-colors hover:text-zinc-200"
+            >
               Tra cứu đơn
             </button>
-            <button onClick={() => navigate("/account")} className="hover:text-zinc-950">
+            <button
+              onClick={() => navigate("/account")}
+              className="transition-colors hover:text-zinc-200"
+            >
               Tài khoản
+            </button>
+            <button
+              onClick={() => navigate("/admin")}
+              className="transition-colors hover:text-zinc-200"
+            >
+              Quản trị
             </button>
             <a
               href="https://operon.tuquet.com"
               target="_blank"
               rel="noreferrer"
-              className="hover:text-zinc-950"
+              className="transition-colors hover:text-zinc-200"
             >
               Operon Console
             </a>
@@ -224,12 +264,6 @@ export function App() {
           setCartOpen(false)
           navigate("/checkout")
         }}
-      />
-
-      <ProductModal
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-        onAddToCart={addToCart}
       />
     </div>
   )

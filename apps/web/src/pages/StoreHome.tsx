@@ -1,258 +1,360 @@
 import { useMemo, useState } from "react"
 import {
   Search,
-  Sparkles,
   ShieldCheck,
   Zap,
   CalendarClock,
+  ArrowRight,
   ArrowUpRight,
-  Bell,
   QrCode,
   RefreshCw,
+  Image as ImageIcon,
+  SlidersHorizontal,
 } from "lucide-react"
 import type { Category, Product } from "../lib/types"
-import { formatVndFromXu, formatXu } from "../lib/format"
+import {
+  HERO_ARTWORK_URL,
+  discountPercent,
+  formatVndFromXu,
+} from "../lib/format"
 
 interface StoreHomeProps {
   categories: Category[]
   products: Product[]
   loading: boolean
   error: string
-  onSelectProduct: (p: Product) => void
+  onOpenProduct: (slug: string) => void
+  onGoLookup: () => void
   onRetry: () => void
 }
+
+type SortKey = "featured" | "price_asc" | "price_desc"
 
 export function StoreHome({
   categories,
   products,
   loading,
   error,
-  onSelectProduct,
+  onOpenProduct,
+  onGoLookup,
   onRetry,
 }: StoreHomeProps) {
   const [activeCategory, setActiveCategory] = useState<string>("all")
   const [query, setQuery] = useState("")
+  const [sortBy, setSortBy] = useState<SortKey>("featured")
 
   const visibleCategories = useMemo(
-    () =>
-      categories.filter((c) => products.some((p) => p.category_slug === c.slug)),
+    () => categories.filter((c) => products.some((p) => p.category_slug === c.slug)),
     [categories, products],
   )
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return products.filter((p) => {
+    const base = products.filter((p) => {
       if (activeCategory !== "all" && p.category_slug !== activeCategory) return false
       if (!q) return true
       return (
         p.name.toLowerCase().includes(q) ||
         (p.short_description ?? "").toLowerCase().includes(q) ||
+        (p.category_name ?? "").toLowerCase().includes(q) ||
         (p.tags ?? []).some((t) => t.toLowerCase().includes(q))
       )
     })
-  }, [products, activeCategory, query])
+    if (sortBy === "featured") return base
+    const minOf = (p: Product) =>
+      p.variants.length ? Math.min(...p.variants.map((v) => v.price_credits)) : 0
+    return [...base].sort((a, b) =>
+      sortBy === "price_asc" ? minOf(a) - minOf(b) : minOf(b) - minOf(a),
+    )
+  }, [products, activeCategory, query, sortBy])
+
+  const scrollToCatalog = () => {
+    document.getElementById("catalog-section")?.scrollIntoView({ behavior: "smooth" })
+  }
 
   return (
-    <div className="space-y-10 pb-20">
-      {/* Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-zinc-200/80 bg-white px-6 py-10 shadow-sm sm:px-10 sm:py-14">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-emerald-100/70 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-10 h-64 w-64 rounded-full bg-zinc-100 blur-3xl" />
-        <div className="relative max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            <Sparkles className="h-3.5 w-3.5" />
-            Hệ sinh thái Operon · Giao tự động 24/7
+    <div className="space-y-16 pb-24">
+      {/* Split Editorial Hero */}
+      <section className="grid items-center gap-8 pt-2 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pt-6">
+        <div className="space-y-6">
+          <div className="mono text-[11px] font-medium uppercase tracking-[0.14em] text-emerald-400">
+            Operon Store · Digital Software &amp; AI
           </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-zinc-950 sm:text-4xl lg:text-[42px] lg:leading-[1.12]">
-            Gói cước AI &amp; Bản quyền phần mềm cho cá nhân và đội nhóm
+          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-zinc-50 sm:text-5xl sm:leading-[1.08]">
+            Gói cước AI và bản quyền phần mềm, giao ngay trong vài giây.
           </h1>
-          <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-600 sm:text-base">
-            Mua đứt license vĩnh viễn nhận key ngay từ kho mã hóa, hoặc đăng ký
-            thuê bao theo số tháng (1T / 3T / 6T / 12T) kèm nhắc gia hạn tự động.
+          <p className="max-w-lg text-[15px] leading-relaxed text-zinc-400">
+            Chọn gói thuê bao linh hoạt 1–12 tháng hoặc mua đứt license vĩnh viễn.
+            Thanh toán bằng Ví Xu, VietQR hoặc MoMo với chi phí trung gian 0đ.
           </p>
 
-          <div className="mt-7 grid gap-3 sm:grid-cols-3">
-            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
-              <Zap className="h-4 w-4 shrink-0 text-emerald-600" />
-              Giao key tức thì 24/7
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button onClick={scrollToCatalog} className="btn-primary px-5 py-2.5">
+              Khám phá sản phẩm
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <button onClick={onGoLookup} className="btn-secondary px-5 py-2.5">
+              Tra cứu đơn hàng
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4 border-t border-white/[0.07] pt-6 text-xs">
+            <div>
+              <div className="font-semibold text-zinc-100">Kho mã hóa</div>
+              <div className="mt-0.5 text-zinc-500">AES-256-GCM 24/7</div>
             </div>
-            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
-              <QrCode className="h-4 w-4 shrink-0 text-emerald-600" />
-              VietQR 0đ phí &amp; Ví Xu
+            <div>
+              <div className="font-semibold text-zinc-100">0đ phí cổng</div>
+              <div className="mt-0.5 text-zinc-500">VietQR &amp; Ví Xu</div>
             </div>
-            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
-              <Bell className="h-4 w-4 shrink-0 text-emerald-600" />
-              Theo dõi hạn &amp; gia hạn 1 chạm
+            <div>
+              <div className="font-semibold text-zinc-100">Theo dõi hạn</div>
+              <div className="mt-0.5 text-zinc-500">Gia hạn cộng dồn</div>
             </div>
           </div>
+        </div>
+
+        <div className="relative overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0D0D10] shadow-2xl">
+          <div className="aspect-[16/10] w-full overflow-hidden">
+            <img
+              src={HERO_ARTWORK_URL}
+              alt="Operon Store — Gói cước AI và thẻ bản quyền số"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B]/60 via-transparent to-transparent" />
         </div>
       </section>
 
-      {/* Filter & Search Bar */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            <button
-              onClick={() => setActiveCategory("all")}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                activeCategory === "all"
-                  ? "bg-zinc-950 text-white"
-                  : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950"
-              }`}
-            >
-              Tất cả ({products.length})
-            </button>
-            {visibleCategories.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setActiveCategory(c.slug)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  activeCategory === c.slug
-                    ? "bg-zinc-950 text-white"
-                    : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950"
-                }`}
-              >
-                {c.name}
-              </button>
-            ))}
+      {/* Catalog Toolbar + Product Grid */}
+      <section id="catalog-section" className="scroll-mt-24 space-y-6">
+        <div className="flex flex-col gap-4 border-b border-white/[0.07] pb-5 md:flex-row md:items-end md:justify-between">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight text-zinc-50">
+              Danh mục sản phẩm
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              {products.length} sản phẩm đang mở bán · Bấm vào từng sản phẩm để xem chi tiết &amp; chọn gói
+            </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm Google, Office, Windows, AI..."
-              className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-sm text-zinc-950 outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-950"
-            />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm Google, AI, Office..."
+                className="input-dark py-2 pl-9 pr-3 text-xs"
+              />
+            </div>
+            <div className="relative">
+              <SlidersHorizontal className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <select
+                aria-label="Sắp xếp"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                className="input-dark cursor-pointer py-2 pl-9 pr-8 text-xs"
+              >
+                <option value="featured">Nổi bật</option>
+                <option value="price_asc">Giá thấp → cao</option>
+                <option value="price_desc">Giá cao → thấp</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        {/* Loading / Error / Grid */}
+        {/* Category Pills (hidden scrollbar on mobile) */}
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
+          <button
+            onClick={() => setActiveCategory("all")}
+            className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              activeCategory === "all"
+                ? "bg-zinc-50 text-zinc-950"
+                : "border border-white/[0.08] bg-white/[0.02] text-zinc-400 hover:border-white/20 hover:text-zinc-100"
+            }`}
+          >
+            Tất cả ({products.length})
+          </button>
+          {visibleCategories.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setActiveCategory(c.slug)}
+              className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                activeCategory === c.slug
+                  ? "bg-zinc-50 text-zinc-950"
+                  : "border border-white/[0.08] bg-white/[0.02] text-zinc-400 hover:border-white/20 hover:text-zinc-100"
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+
+        {/* Grid */}
         {loading ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-56 animate-pulse rounded-2xl border border-zinc-200 bg-white p-5"
-              >
-                <div className="h-5 w-24 rounded-full bg-zinc-100" />
-                <div className="mt-4 h-5 w-3/4 rounded bg-zinc-100" />
-                <div className="mt-2 h-4 w-full rounded bg-zinc-100" />
-                <div className="mt-1.5 h-4 w-2/3 rounded bg-zinc-100" />
-                <div className="mt-12 h-8 w-1/2 rounded bg-zinc-100" />
+              <div key={idx} className="surface-card overflow-hidden rounded-xl">
+                <div className="aspect-[16/10] animate-pulse bg-white/[0.04]" />
+                <div className="space-y-3 p-5">
+                  <div className="h-4 w-24 animate-pulse rounded bg-white/[0.06]" />
+                  <div className="h-5 w-3/4 animate-pulse rounded bg-white/[0.08]" />
+                  <div className="h-3.5 w-full animate-pulse rounded bg-white/[0.05]" />
+                </div>
               </div>
             ))}
           </div>
         ) : error ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50/70 px-6 py-12 text-center">
-            <p className="text-sm font-semibold text-rose-800">Không tải được danh mục sản phẩm</p>
-            <p className="mt-1 text-xs text-rose-600">{error}</p>
-            <button
-              onClick={onRetry}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
-            >
+          <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-6 py-14 text-center">
+            <p className="text-sm font-semibold text-rose-400">Không tải được danh mục sản phẩm</p>
+            <p className="mt-1 text-xs text-zinc-500">{error}</p>
+            <button onClick={onRetry} className="btn-primary mt-4 text-xs">
               <RefreshCw className="h-3.5 w-3.5" />
               Thử lại
             </button>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center text-sm text-zinc-500">
-            Không tìm thấy sản phẩm phù hợp với từ khóa "{query}".
+          <div className="surface-card rounded-2xl px-6 py-16 text-center text-sm text-zinc-500">
+            Không tìm thấy sản phẩm phù hợp với từ khóa “{query}”.
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((p) => {
               const cfg = p.fulfillment_config ?? {}
               const isSub = cfg.delivery_mode === "subscription_months"
               const minPrice = p.variants.length
                 ? Math.min(...p.variants.map((v) => v.price_credits))
                 : 0
-              const comparePrice = p.variants.find((v) => v.price_credits === minPrice)?.compare_at_credits
-              const totalSerializedStock = p.variants
+              const cheapestVar = p.variants.find((v) => v.price_credits === minPrice)
+              const pct = discountPercent(minPrice, cheapestVar?.compare_at_credits)
+              const hasSerialized = p.variants.some((v) => v.stock_mode === "serialized")
+              const stockCount = p.variants
                 .filter((v) => v.stock_mode === "serialized")
                 .reduce((s, v) => s + v.available_stock, 0)
-              const hasSerialized = p.variants.some((v) => v.stock_mode === "serialized")
 
               return (
                 <button
                   key={p.id}
-                  onClick={() => onSelectProduct(p)}
-                  className="card-hover group flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5 text-left"
+                  onClick={() => onOpenProduct(p.slug)}
+                  className="surface-card surface-card-hover group flex flex-col overflow-hidden rounded-xl text-left"
                 >
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          isSub
-                            ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70"
-                            : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70"
-                        }`}
-                      >
-                        {isSub ? (
-                          <>
-                            <CalendarClock className="h-3 w-3" /> Thuê bao tháng
-                          </>
-                        ) : (
-                          <>
-                            <ShieldCheck className="h-3 w-3" /> Mua đứt / Kho key
-                          </>
-                        )}
-                      </span>
+                  {/* Artwork 16:10 */}
+                  <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-white/[0.06] bg-[#0D0D10]">
+                    {p.thumbnail_url ? (
+                      <img
+                        src={p.thumbnail_url}
+                        alt={p.name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-zinc-700">
+                        <ImageIcon className="h-8 w-8" />
+                      </div>
+                    )}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111114]/80 via-transparent to-transparent" />
+                    <div className="absolute left-3 top-3 flex items-center gap-1.5">
                       {cfg.badge && (
-                        <span className="text-[11px] font-medium text-zinc-500">
+                        <span className="rounded-md border border-white/15 bg-black/65 px-2 py-0.5 text-[10px] font-medium text-zinc-100 backdrop-blur-md">
                           {cfg.badge}
                         </span>
                       )}
+                      {pct > 0 && (
+                        <span className="rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
+                          -{pct}%
+                        </span>
+                      )}
                     </div>
-
-                    <h3 className="mt-3.5 text-base font-bold leading-snug text-zinc-950 group-hover:text-emerald-700">
-                      {p.name}
-                    </h3>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-zinc-500">
-                      {p.short_description}
-                    </p>
                   </div>
 
-                  <div className="mt-5 flex items-end justify-between border-t border-zinc-100 pt-4">
+                  {/* Body */}
+                  <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
-                      <div className="text-[11px] text-zinc-500">
-                        {p.variants.length > 1 ? "Chỉ từ" : "Giá bán"}
-                      </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-lg font-bold tracking-tight text-zinc-950">
-                          {formatVndFromXu(minPrice)}
-                        </span>
-                        {comparePrice && comparePrice > minPrice && (
-                          <span className="text-xs text-zinc-400 line-through">
-                            {formatVndFromXu(comparePrice)}
-                          </span>
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+                        {isSub ? (
+                          <CalendarClock className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <ShieldCheck className="h-3 w-3 text-emerald-400" />
                         )}
-                      </div>
-                      <div className="mono text-[11px] text-zinc-400">
-                        {formatXu(minPrice)}
+                        <span>{isSub ? "Thuê bao theo tháng" : cfg.is_perpetual ? "Bản quyền vĩnh viễn" : "Giao tự động"}</span>
                         {hasSerialized && (
-                          <span
-                            className={`ml-2 font-sans font-medium ${
-                              totalSerializedStock > 0 ? "text-emerald-600" : "text-rose-500"
-                            }`}
-                          >
-                            · {totalSerializedStock > 0 ? `Sẵn ${totalSerializedStock}` : "Hết kho"}
+                          <span className={stockCount > 0 ? "text-emerald-400" : "text-rose-400"}>
+                            · {stockCount > 0 ? `Sẵn ${stockCount}` : "Hết hàng"}
                           </span>
                         )}
                       </div>
+
+                      <h3 className="mt-2 text-[15px] font-semibold leading-snug text-zinc-50 transition-colors group-hover:text-emerald-400">
+                        {p.name}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                        {p.short_description}
+                      </p>
                     </div>
 
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 transition-colors group-hover:bg-zinc-950 group-hover:text-white">
-                      <ArrowUpRight className="h-4 w-4" />
-                    </span>
+                    <div className="mt-5 flex items-end justify-between border-t border-white/[0.06] pt-3.5">
+                      <div>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-base font-semibold tracking-tight text-zinc-50">
+                            {p.variants.length > 1 ? `Từ ${formatVndFromXu(minPrice)}` : formatVndFromXu(minPrice)}
+                          </span>
+                          {cheapestVar?.compare_at_credits && cheapestVar.compare_at_credits > minPrice && (
+                            <span className="text-xs text-zinc-600 line-through">
+                              {formatVndFromXu(cheapestVar.compare_at_credits)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-zinc-500">
+                          {p.variants.length} tùy chọn gói
+                        </div>
+                      </div>
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-300 transition-colors group-hover:border-zinc-50 group-hover:bg-zinc-50 group-hover:text-zinc-950">
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                    </div>
                   </div>
                 </button>
               )
             })}
           </div>
         )}
+      </section>
+
+      {/* Clean 3-Step Buying Flow */}
+      <section className="border-t border-white/[0.07] pt-12">
+        <div className="grid gap-8 md:grid-cols-3">
+          {[
+            {
+              step: "01",
+              icon: <CalendarClock className="h-4 w-4 text-emerald-400" />,
+              title: "Chọn gói phù hợp",
+              desc: "Xem chi tiết tính năng, so sánh chu kỳ 1 / 3 / 6 / 12 tháng hoặc mua đứt vĩnh viễn. Không bắt điền form phiền hà.",
+            },
+            {
+              step: "02",
+              icon: <QrCode className="h-4 w-4 text-emerald-400" />,
+              title: "Thanh toán linh hoạt",
+              desc: "Hỗ trợ Ví Xu Nội Bộ (nhận sau 1 giây), chuyển khoản VietQR 24/7 và Ví điện tử MoMo với chi phí giao dịch thấp.",
+            },
+            {
+              step: "03",
+              icon: <Zap className="h-4 w-4 text-emerald-400" />,
+              title: "Nhận hàng & theo dõi hạn",
+              desc: "Key từ kho mã hóa giao ngay sau khi khớp thanh toán; gói thuê bao theo dõi ngày hết hạn & gia hạn 1 chạm.",
+            },
+          ].map((it) => (
+            <div key={it.step} className="space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="mono text-[11px] font-semibold text-zinc-500">{it.step}</span>
+                {it.icon}
+                <h3 className="text-sm font-semibold text-zinc-100">{it.title}</h3>
+              </div>
+              <p className="text-xs leading-relaxed text-zinc-400">{it.desc}</p>
+            </div>
+          ))}
+        </div>
       </section>
     </div>
   )

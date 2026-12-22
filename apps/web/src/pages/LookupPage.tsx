@@ -1,5 +1,13 @@
 import { useState } from "react"
-import { Search, Copy, Check, KeyRound, CalendarClock, AlertCircle } from "lucide-react"
+import {
+  Search,
+  Copy,
+  Check,
+  KeyRound,
+  CalendarClock,
+  AlertCircle,
+  ShieldCheck,
+} from "lucide-react"
 import { apiFetch } from "../lib/api"
 import {
   copyToClipboard,
@@ -46,48 +54,49 @@ export function LookupPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-6 pb-20">
-      <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-        <h1 className="text-xl font-bold text-zinc-950">Tra cứu đơn hàng khách vãng lai</h1>
-        <p className="mt-1.5 text-sm text-zinc-500">
+      <div className="surface-card rounded-2xl p-6 sm:p-8">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03]">
+          <ShieldCheck className="h-5 w-5 text-emerald-400" />
+        </div>
+        <h1 className="mt-4 text-xl font-semibold tracking-tight text-zinc-50">
+          Tra cứu đơn hàng khách vãng lai
+        </h1>
+        <p className="mt-1.5 text-sm text-zinc-400">
           Nhập Mã đơn hàng và Claim Token được cấp lúc đặt hàng để xem lại trạng thái, mã QR hoặc key đã giao.
         </p>
 
         <form onSubmit={handleLookup} className="mt-6 space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Mã đơn hàng</label>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Mã đơn hàng</label>
             <input
               type="text"
               required
               value={orderCode}
               onChange={(e) => setOrderCode(e.target.value)}
               placeholder="ORD-261222-XXXXXX"
-              className="mono w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-950 focus:bg-white"
+              className="input-dark mono"
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-zinc-700">Claim Token</label>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Claim Token</label>
             <input
               type="text"
               required
               value={claimToken}
               onChange={(e) => setClaimToken(e.target.value)}
               placeholder="Token bảo mật nhận sau khi tạo đơn"
-              className="mono w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm outline-none focus:border-zinc-950 focus:bg-white"
+              className="input-dark mono"
             />
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {error}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
-          >
+          <button type="submit" disabled={loading} className="btn-primary w-full !py-3">
             <Search className="h-4 w-4" />
             {loading ? "Đang tra cứu..." : "Tra cứu đơn hàng"}
           </button>
@@ -95,46 +104,57 @@ export function LookupPage() {
       </div>
 
       {data && (
-        <div className="space-y-4 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
+        <div className="surface-card space-y-5 rounded-2xl p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="mono text-sm font-bold text-zinc-950">{data.order.order_code}</div>
-              <div className="text-xs text-zinc-500">
-                Tổng: {formatVndFromXu(Number(data.order.total_credits))}
+              <div className="mono text-sm font-semibold text-zinc-50">{data.order.order_code}</div>
+              <div className="mt-0.5 text-xs text-zinc-400">
+                Tổng thanh toán:{" "}
+                <span className="font-medium text-zinc-200">
+                  {formatVndFromXu(Number(data.order.total_credits))}
+                </span>
               </div>
             </div>
             <span
-              className={`rounded-full border px-3 py-1 text-xs font-semibold ${orderStatusMeta(data.order.status).className}`}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${orderStatusMeta(data.order.status).className}`}
             >
               {orderStatusMeta(data.order.status).label}
             </span>
           </div>
 
           {data.order.status === "pending_payment" && data.payment_intent?.checkout_payload?.qr_image_url && (
-            <div className="flex flex-col items-center rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+            <div className="flex flex-col items-center rounded-xl border border-white/[0.08] bg-[#0D0D10] p-5">
               <img
                 src={data.payment_intent.checkout_payload.qr_image_url}
                 alt="VietQR"
-                className="h-48 w-48 rounded-xl bg-white p-2 shadow-sm"
+                className="h-48 w-48 rounded-xl bg-white p-2.5"
               />
-              <div className="mt-2 text-xs text-zinc-600">
-                Nội dung CK: <span className="mono font-bold">{data.payment_intent.transfer_code}</span>
+              <div className="mt-3 text-xs text-zinc-400">
+                Nội dung chuyển khoản:{" "}
+                <span className="mono font-semibold text-emerald-400">
+                  {data.payment_intent.transfer_code}
+                </span>
               </div>
             </div>
           )}
 
           {data.deliveries.filter((d) => typeof d.delivered_payload?.secret_payload === "string").length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase text-zinc-600">
-                <KeyRound className="h-4 w-4 text-emerald-600" /> Key / Tài khoản
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <KeyRound className="h-3.5 w-3.5 text-emerald-400" /> Key / Tài khoản đã giao
               </div>
               {data.deliveries
                 .filter((d) => typeof d.delivered_payload?.secret_payload === "string")
                 .map((d) => {
                   const val = String(d.delivered_payload.secret_payload ?? "")
                   return (
-                    <div key={d.id} className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                      <code className="mono flex-1 break-all text-xs font-semibold text-emerald-950">{val}</code>
+                    <div
+                      key={d.id}
+                      className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3"
+                    >
+                      <code className="mono flex-1 break-all text-xs font-medium text-emerald-200">
+                        {val}
+                      </code>
                       <button
                         onClick={async () => {
                           if (await copyToClipboard(val)) {
@@ -142,7 +162,7 @@ export function LookupPage() {
                             setTimeout(() => setCopiedId(""), 1600)
                           }
                         }}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white"
+                        className="btn-accent shrink-0 !px-2.5 !py-1.5 !text-xs"
                       >
                         {copiedId === d.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       </button>
@@ -153,20 +173,26 @@ export function LookupPage() {
           )}
 
           {data.subscriptions.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase text-zinc-600">
-                <CalendarClock className="h-4 w-4 text-indigo-600" /> Gói thuê bao
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <CalendarClock className="h-3.5 w-3.5 text-sky-400" /> Gói thuê bao
               </div>
               {data.subscriptions.map((s) => (
-                <div key={s.id} className="rounded-xl border border-zinc-200 p-3 text-xs">
-                  <div className="flex justify-between font-semibold text-zinc-950">
+                <div
+                  key={s.id}
+                  className="rounded-xl border border-white/[0.08] bg-[#0D0D10] p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2 font-medium text-zinc-100">
                     <span>{s.product_name}</span>
-                    <span className={`rounded-full border px-2 py-0.5 text-[10px] ${subStatusMeta(s.status).className}`}>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${subStatusMeta(s.status).className}`}
+                    >
                       {subStatusMeta(s.status).label}
                     </span>
                   </div>
-                  <div className="mt-1 text-zinc-500">
-                    Tài khoản: <span className="mono">{s.target_account}</span> · Hết hạn: {formatDate(s.expires_at)}
+                  <div className="mt-1.5 text-zinc-400">
+                    Tài khoản: <span className="mono text-zinc-200">{s.target_account}</span> · Hết hạn:{" "}
+                    <span className="text-zinc-200">{formatDate(s.expires_at)}</span>
                   </div>
                 </div>
               ))}
