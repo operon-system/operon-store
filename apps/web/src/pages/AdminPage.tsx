@@ -23,6 +23,7 @@ import {
   ExternalLink,
   RotateCcw,
   Image as ImageIcon,
+  Users,
 } from "lucide-react"
 import { apiFetch } from "../lib/api"
 import {
@@ -37,6 +38,7 @@ import type { Category, MeResponse, OrderRecord, Product, SubscriptionRecord } f
 import { AdminGuideTab, type AdminOverviewStats } from "../components/admin/AdminGuideTab"
 import { AdminProductEditor } from "../components/admin/AdminProductEditor"
 import { AdminPaymentsTab } from "../components/admin/AdminPaymentsTab"
+import { AdminUsersTab } from "../components/admin/AdminUsersTab"
 
 interface AdminPageProps {
   me: MeResponse | null
@@ -52,6 +54,7 @@ type AdminTab =
   | "vault"
   | "catalog"
   | "payments"
+  | "users"
   | "announce"
 
 export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
@@ -113,8 +116,10 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
     setTimeout(() => setNotice(""), 4500)
   }
 
+  const isStaff = Boolean(me?.is_staff || me?.is_admin)
+
   const loadAll = async () => {
-    if (!me?.is_admin) return
+    if (!isStaff) return
     setLoading(true)
     setError("")
     try {
@@ -141,8 +146,8 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
   }
 
   useEffect(() => {
-    if (me?.is_admin) loadAll()
-  }, [me?.is_admin])
+    if (isStaff) loadAll()
+  }, [isStaff])
 
   if (!me) {
     return (
@@ -150,9 +155,9 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03]">
           <Lock className="h-5 w-5 text-zinc-400" />
         </div>
-        <h2 className="mt-4 text-base font-semibold text-zinc-100">Yêu cầu đăng nhập Superadmin</h2>
+        <h2 className="mt-4 text-base font-semibold text-zinc-100">Yêu cầu đăng nhập Admin / Merchant</h2>
         <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-          Vui lòng đăng nhập tài khoản quản trị hệ sinh thái Operon để truy cập Merchant Studio.
+          Vui lòng đăng nhập tài khoản quản trị hoặc vận hành cửa hàng để truy cập Merchant Studio.
         </p>
         <button onClick={() => navigate("/account")} className="btn-primary mt-5">
           Đến trang đăng nhập
@@ -161,13 +166,13 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
     )
   }
 
-  if (!me.is_admin) {
+  if (!isStaff) {
     return (
       <div className="mx-auto max-w-md rounded-2xl border border-rose-500/20 bg-rose-500/10 p-10 text-center">
         <AlertCircle className="mx-auto h-8 w-8 text-rose-400" />
         <h2 className="mt-3 text-base font-semibold text-rose-200">Không có quyền truy cập</h2>
         <p className="mt-1.5 text-xs text-rose-300/90">
-          Tài khoản {me.user.email} không có quyền <code className="mono">platform_role=superadmin</code>.
+          Tài khoản {me.user.email} ({me.store_role ?? "customer"}) không có quyền <code className="mono">admin</code> hoặc <code className="mono">merchant</code>.
         </p>
       </div>
     )
@@ -335,7 +340,12 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
     },
     { id: "vault", label: "Kho Key", icon: <KeyRound className="h-4 w-4" /> },
     { id: "catalog", label: "Sản phẩm", icon: <Package className="h-4 w-4" /> },
-    { id: "payments", label: "Thanh toán", icon: <CreditCard className="h-4 w-4" /> },
+    ...(me.is_admin
+      ? [
+          { id: "payments" as AdminTab, label: "Thanh toán", icon: <CreditCard className="h-4 w-4" /> },
+          { id: "users" as AdminTab, label: "Phân quyền", icon: <Users className="h-4 w-4" /> },
+        ]
+      : []),
     { id: "announce", label: "Thông báo TG", icon: <Megaphone className="h-4 w-4" /> },
   ]
 
@@ -419,7 +429,18 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
 
         {/* Active Tab Content */}
         <div className="min-w-0">
-          {tab === "guide" && <AdminGuideTab overview={overview} onJump={setTab} />}
+          {tab === "guide" && (
+            <AdminGuideTab
+              overview={overview}
+              onJump={(nextTab) => {
+                if (nextTab === "payments" && !me.is_admin) {
+                  setError("Mục Thanh toán chỉ dành cho Quản trị viên (admin).")
+                  return
+                }
+                setTab(nextTab)
+              }}
+            />
+          )}
 
           {tab === "overview" && overview && (
             <div className="space-y-5">
@@ -912,12 +933,22 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
             </div>
           )}
 
-          {tab === "payments" && (
+          {tab === "payments" && me.is_admin && (
             <AdminPaymentsTab
               onSaved={(msg) => {
                 flash(msg)
                 loadAll()
                 onCatalogChanged()
+              }}
+            />
+          )}
+
+          {tab === "users" && me.is_admin && (
+            <AdminUsersTab
+              currentUserId={me.user.id}
+              onSaved={(msg) => {
+                flash(msg)
+                loadAll()
               }}
             />
           )}

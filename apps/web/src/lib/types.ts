@@ -137,10 +137,29 @@ export interface WalletInfo {
   total_spent_credits: number
 }
 
+export type StoreRole = "admin" | "merchant" | "reseller" | "customer"
+
+export interface AdminUserRecord {
+  id: string
+  email: string
+  full_name: string
+  store_role: StoreRole
+  platform_role: string | null
+  discount_percent: number
+  is_banned: boolean
+  wallet_balance_credits: number
+  created_at: string
+  last_sign_in_at: string | null
+}
+
 export interface MeResponse {
   user: { id: string; email: string }
   profile: { id: string; email: string; full_name: string | null; avatar_url: string | null } | null
+  store_role?: StoreRole
   is_admin: boolean
+  is_staff?: boolean
+  discount_percent?: number
+  permissions?: string[]
   default_tenant_id: string | null
   wallets: WalletInfo[]
 }

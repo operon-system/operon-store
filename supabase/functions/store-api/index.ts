@@ -185,13 +185,40 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
 }
 
 // -----------------------------------------------------------------------------
-// Auth Helpers
+// Auth & RBAC Helpers (app_metadata is server-controlled)
 // -----------------------------------------------------------------------------
+type StoreRole = "admin" | "merchant" | "reseller" | "customer"
+
+const STORE_ROLE_PERMS: Record<StoreRole, string[]> = {
+  admin: ["store:admin", "store:manage", "payments:manage", "users:manage", "catalog:wholesale", "store:purchase"],
+  merchant: ["store:manage", "catalog:wholesale", "store:purchase"],
+  reseller: ["catalog:wholesale", "store:purchase"],
+  customer: ["store:purchase"],
+}
+
+const DB_ROLE_IDS: Record<StoreRole, string> = {
+  admin: "00000000-0000-0000-0000-000000000001",
+  merchant: "00000000-0000-0000-0000-000000000010",
+  reseller: "00000000-0000-0000-0000-000000000011",
+  customer: "00000000-0000-0000-0000-000000000012",
+}
+
 interface AuthUser {
   id: string
   email: string
+  storeRole: StoreRole
   isAdmin: boolean
+  isStaff: boolean
+  discountPercent: number
+  permissions: string[]
   defaultTenantId: string | null
+}
+
+function parseStoreRole(appMeta: Record<string, unknown> | undefined): StoreRole {
+  if (appMeta?.platform_role === "superadmin") return "admin"
+  const raw = String(appMeta?.store_role ?? "").toLowerCase()
+  if (raw === "admin" || raw === "merchant" || raw === "reseller" || raw === "customer") return raw
+  return "customer"
 }
 
 async function getAuthUser(req: Request): Promise<AuthUser | null> {
@@ -202,7 +229,15 @@ async function getAuthUser(req: Request): Promise<AuthUser | null> {
   const { data, error } = await supabaseAdmin.auth.getUser(token)
   if (error || !data?.user) return null
   const u = data.user
-  const isAdmin = (u.app_metadata as Record<string, unknown> | undefined)?.platform_role === "superadmin"
+  const appMeta = u.app_metadata as Record<string, unknown> | undefined
+  const storeRole = parseStoreRole(appMeta)
+  const isAdmin = storeRole === "admin"
+  const isStaff = storeRole === "admin" || storeRole === "merchant"
+  const rawDisc = Number(appMeta?.discount_percent ?? 0)
+  const discountPercent =
+    storeRole === "reseller" && Number.isFinite(rawDisc)
+      ? Math.max(0, Math.min(50, Math.round(rawDisc)))
+      : 0
   const memberships = await sql<{ tenant_id: string }[]>`
     SELECT tenant_id FROM public.tenant_members
     WHERE user_id = ${u.id} AND status = 'active'
@@ -211,7 +246,11 @@ async function getAuthUser(req: Request): Promise<AuthUser | null> {
   return {
     id: u.id,
     email: u.email ?? "",
+    storeRole,
     isAdmin,
+    isStaff,
+    discountPercent,
+    permissions: STORE_ROLE_PERMS[storeRole],
     defaultTenantId: memberships[0]?.tenant_id ?? null,
   }
 }
@@ -372,6 +411,7 @@ Deno.serve(async (req: Request) => {
     // -------------------------------------------------------------------------
     if (method === "GET" && route === "/catalog") {
       const user = await getAuthUser(req)
+      const canSeeWholesale = Boolean(user && ["admin", "merchant", "reseller"].includes(user.storeRole))
       const categories = await sql`
         SELECT id, slug, name, description, icon, sort_order
         FROM commerce.categories
@@ -385,7 +425,7 @@ Deno.serve(async (req: Request) => {
         FROM commerce.products p
         LEFT JOIN commerce.categories c ON c.id = p.category_id
         WHERE p.is_active = TRUE
-          AND (${Boolean(user?.defaultTenantId)} OR p.visibility = 'public')
+          AND (${canSeeWholesale} OR p.visibility = 'public')
         ORDER BY c.sort_order ASC NULLS LAST, p.sort_order ASC, p.created_at DESC
       `
       const variants = await sql`
@@ -425,6 +465,8 @@ Deno.serve(async (req: Request) => {
     // Public Product Detail (/products/:slug)
     // -------------------------------------------------------------------------
     if (method === "GET" && /^\/products\/[a-z0-9-]+$/i.test(route)) {
+      const user = await getAuthUser(req)
+      const canSeeWholesale = Boolean(user && ["admin", "merchant", "reseller"].includes(user.storeRole))
       const slug = route.split("/")[2].toLowerCase()
       const [product] = await sql`
         SELECT p.id, p.category_id, p.slug, p.name, p.short_description, p.description,
@@ -436,6 +478,9 @@ Deno.serve(async (req: Request) => {
         LIMIT 1
       `
       if (!product) return errRes(req, "Không tìm thấy sản phẩm", 404)
+      if (product.visibility !== "public" && !canSeeWholesale) {
+        return errRes(req, "Sản phẩm nội bộ chỉ dành cho Đại lý / Đối tác", 403)
+      }
       const variants = await sql`
         SELECT id, product_id, sku, name, price_credits, compare_at_credits,
                stock_mode, available_stock, sold_count, min_qty, max_qty, sort_order,
@@ -529,6 +574,53 @@ Deno.serve(async (req: Request) => {
               buyer_user_id = COALESCE(buyer_user_id, ${user?.id ?? null}::uuid)
           WHERE id = ${orderObj.id}
         `
+
+        // Apply server-controlled reseller discount on pending external-payment orders
+        const ordAny = resObj.order as {
+          id: string
+          status: string
+          subtotal_credits?: number
+          total_credits: number
+          discount_credits?: number
+          payment_intent_id?: string | null
+        }
+        const piAny = resObj.payment_intent as {
+          id?: string
+          pay_currency?: string
+          pay_amount?: number
+          checkout_payload?: Record<string, unknown>
+        } | null
+        if (
+          user?.storeRole === "reseller" &&
+          user.discountPercent > 0 &&
+          ordAny.status === "pending_payment" &&
+          piAny?.id &&
+          piAny.pay_currency === "VND"
+        ) {
+          const subtotal = Number(ordAny.subtotal_credits ?? ordAny.total_credits)
+          const discount = Math.floor((subtotal * user.discountPercent) / 100)
+          const netCredits = Math.max(1, subtotal - discount)
+          const netVnd = netCredits * 1000
+          const nextCp = { ...(piAny.checkout_payload ?? {}), pay_amount: netVnd }
+          if (typeof nextCp.qr_image_url === "string") {
+            nextCp.qr_image_url = nextCp.qr_image_url.replace(/amount=\d+/, `amount=${netVnd}`)
+          }
+          await tx`
+            UPDATE commerce.orders
+            SET discount_credits = ${discount}, total_credits = ${netCredits}
+            WHERE id = ${ordAny.id}
+          `
+          await tx`
+            UPDATE billing.payment_intents
+            SET amount_credits = ${netCredits}, pay_amount = ${netVnd}, checkout_payload = ${JSON.stringify(nextCp)}::jsonb
+            WHERE id = ${piAny.id}::uuid
+          `
+          ordAny.discount_credits = discount
+          ordAny.total_credits = netCredits
+          piAny.pay_amount = netVnd
+          piAny.checkout_payload = nextCp
+        }
+
         return resObj
       })
 
@@ -608,7 +700,11 @@ Deno.serve(async (req: Request) => {
       return json(req, {
         user: { id: user.id, email: user.email },
         profile: profile ?? null,
+        store_role: user.storeRole,
         is_admin: user.isAdmin,
+        is_staff: user.isStaff,
+        discount_percent: user.discountPercent,
+        permissions: user.permissions,
         default_tenant_id: user.defaultTenantId,
         wallets: wallets.map((w) => ({
           ...w,
@@ -663,12 +759,17 @@ Deno.serve(async (req: Request) => {
     }
 
     // -------------------------------------------------------------------------
-    // Admin Routes (Strict superadmin enforcement)
+    // Admin / Merchant Routes (RBAC enforced via app_metadata)
     // -------------------------------------------------------------------------
     if (route.startsWith("/admin/")) {
       const user = await getAuthUser(req)
       if (!user) return errRes(req, "Unauthorized", 401)
-      if (!user.isAdmin) return errRes(req, "Forbidden: Platform superadmin required", 403)
+      if (!user.isStaff) return errRes(req, "Forbidden: Yêu cầu quyền Admin hoặc Merchant", 403)
+
+      // Strict admin-only sections: payments/bank accounts & user/role management
+      if ((route.startsWith("/admin/payments") || route.startsWith("/admin/users")) && !user.isAdmin) {
+        return errRes(req, "Forbidden: Chỉ Quản trị viên (admin) mới được truy cập mục này", 403)
+      }
 
       // Media upload -> Supabase public bucket `store-media`
       if (method === "POST" && route === "/admin/media/upload") {
@@ -1287,6 +1388,114 @@ Deno.serve(async (req: Request) => {
         if (!message) return errRes(req, "Nội dung thông báo trống.")
         const ok = await sendTelegram("announcement", `<b>📢 Operon Store</b>\n\n${escapeHtml(message)}\n\n👉 https://store.tuquet.com`)
         return json(req, { ok })
+      }
+
+      // Users & Roles management (strictly admin only — checked above)
+      if (method === "GET" && route === "/admin/users") {
+        const rows = await sql`
+          SELECT u.id, u.email, u.raw_app_meta_data, u.raw_user_meta_data,
+                 u.created_at, u.last_sign_in_at, u.banned_until,
+                 p.full_name,
+                 COALESCE((
+                   SELECT MAX(w.balance_credits)::bigint
+                   FROM public.tenant_members tm
+                   JOIN billing.wallets w ON w.tenant_id = tm.tenant_id
+                   WHERE tm.user_id = u.id AND tm.status = 'active'
+                 ), 0)::bigint AS wallet_balance_credits
+          FROM auth.users u
+          LEFT JOIN public.profiles p ON p.id = u.id
+          ORDER BY u.created_at ASC
+        `
+        return json(req, {
+          users: rows.map((r) => {
+            const appMeta = (r.raw_app_meta_data ?? {}) as Record<string, unknown>
+            const storeRole = parseStoreRole(appMeta)
+            const isBanned = Boolean(r.banned_until && new Date(String(r.banned_until)) > new Date())
+            return {
+              id: r.id,
+              email: r.email,
+              full_name: r.full_name || (r.raw_user_meta_data as Record<string, unknown> | null)?.full_name || "",
+              store_role: storeRole,
+              platform_role: appMeta.platform_role ?? null,
+              discount_percent: storeRole === "reseller" ? Number(appMeta.discount_percent ?? 0) : 0,
+              is_banned: isBanned,
+              wallet_balance_credits: Number(r.wallet_balance_credits ?? 0),
+              created_at: r.created_at,
+              last_sign_in_at: r.last_sign_in_at,
+            }
+          }),
+        })
+      }
+
+      if (method === "PATCH" && /^\/admin\/users\/[0-9a-f-]+\/role$/i.test(route)) {
+        const targetId = route.split("/")[3]
+        const b = await req.json()
+        const nextRole = String(b.store_role ?? "").toLowerCase() as StoreRole
+        if (!["admin", "merchant", "reseller", "customer"].includes(nextRole)) {
+          return errRes(req, "Vai trò không hợp lệ (admin, merchant, reseller, customer).")
+        }
+        if (targetId === user.id && nextRole !== "admin") {
+          return errRes(req, "Không thể tự hạ quyền tài khoản admin đang đăng nhập.")
+        }
+        const rawDisc = Number(b.discount_percent ?? 0)
+        const discountPercent =
+          nextRole === "reseller" && Number.isFinite(rawDisc)
+            ? Math.max(0, Math.min(50, Math.round(rawDisc)))
+            : 0
+
+        const { data: targetUser, error: getErr } = await supabaseAdmin.auth.admin.getUserById(targetId)
+        if (getErr || !targetUser?.user) return errRes(req, "Không tìm thấy tài khoản.", 404)
+
+        const prevMeta = (targetUser.user.app_metadata ?? {}) as Record<string, unknown>
+        const nextMeta: Record<string, unknown> = {
+          ...prevMeta,
+          store_role: nextRole,
+          platform_role: nextRole === "admin" ? "superadmin" : null,
+          discount_percent: discountPercent,
+        }
+        if (nextRole !== "admin") delete nextMeta.platform_role
+
+        const { error: upErr } = await supabaseAdmin.auth.admin.updateUserById(targetId, {
+          app_metadata: nextMeta,
+        })
+        if (upErr) return errRes(req, `Cập nhật quyền thất bại: ${upErr.message}`, 500)
+
+        // Sync role in public.member_roles for personal tenant (best-effort)
+        const roleId = DB_ROLE_IDS[nextRole]
+        await sql`
+          UPDATE public.member_roles mr
+          SET role_id = ${roleId}
+          FROM public.tenant_members tm
+          WHERE mr.member_id = tm.id
+            AND tm.user_id = ${targetId}
+            AND tm.tenant_id = (
+              SELECT tenant_id FROM public.tenant_members
+              WHERE user_id = ${targetId} AND status = 'active'
+              ORDER BY joined_at ASC LIMIT 1
+            )
+            AND mr.role_id IN (
+              '00000000-0000-0000-0000-000000000010',
+              '00000000-0000-0000-0000-000000000011',
+              '00000000-0000-0000-0000-000000000012'
+            )
+        `.catch(() => {})
+
+        return json(req, { ok: true, id: targetId, store_role: nextRole, discount_percent: discountPercent })
+      }
+
+      if (method === "POST" && /^\/admin\/users\/[0-9a-f-]+\/toggle-ban$/i.test(route)) {
+        const targetId = route.split("/")[3]
+        if (targetId === user.id) return errRes(req, "Không thể tự khóa tài khoản đang đăng nhập.")
+        const { data: targetUser, error: getErr } = await supabaseAdmin.auth.admin.getUserById(targetId)
+        if (getErr || !targetUser?.user) return errRes(req, "Không tìm thấy tài khoản.", 404)
+        const currentlyBanned = Boolean(
+          targetUser.user.banned_until && new Date(targetUser.user.banned_until) > new Date(),
+        )
+        const { error: upErr } = await supabaseAdmin.auth.admin.updateUserById(targetId, {
+          ban_duration: currentlyBanned ? "none" : "876000h",
+        })
+        if (upErr) return errRes(req, `Cập nhật trạng thái thất bại: ${upErr.message}`, 500)
+        return json(req, { ok: true, id: targetId, is_banned: !currentlyBanned })
       }
 
       return errRes(req, "Admin endpoint not found", 404)

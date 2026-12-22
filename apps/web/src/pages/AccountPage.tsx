@@ -21,6 +21,7 @@ import {
   formatVndFromXu,
   formatXu,
   orderStatusMeta,
+  storeRoleMeta,
   subStatusMeta,
 } from "../lib/format"
 import type { MeResponse, OrderRecord, SubscriptionRecord, CartItem } from "../lib/types"
@@ -171,13 +172,23 @@ export function AccountPage({
             <h1 className="text-xl font-semibold text-zinc-50">
               {me.profile?.full_name || me.user.email}
             </h1>
-            {me.is_admin && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
-                <Shield className="h-3 w-3" /> Superadmin
+            {(() => {
+              const rm = storeRoleMeta(me.store_role ?? (me.is_admin ? "admin" : "customer"))
+              return (
+                <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${rm.className}`}>
+                  <Shield className="h-3 w-3" /> {rm.label}
+                </span>
+              )
+            })()}
+          </div>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            {me.user.email}
+            {me.store_role === "reseller" && (me.discount_percent ?? 0) > 0 && (
+              <span className="ml-2 font-medium text-amber-400">
+                · Chiết khấu đại lý {me.discount_percent}%
               </span>
             )}
-          </div>
-          <p className="mt-0.5 text-xs text-zinc-400">{me.user.email}</p>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -197,7 +208,7 @@ export function AccountPage({
               </div>
             </div>
           ))}
-          {me.is_admin && (
+          {(me.is_staff || me.is_admin) && (
             <button onClick={() => navigate("/admin")} className="btn-primary !px-3.5 !py-2 !text-xs">
               Vào Merchant Studio
             </button>

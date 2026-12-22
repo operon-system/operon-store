@@ -69,7 +69,7 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
             <User className="h-3.5 w-3.5" />
             Tài khoản
           </button>
-          {me?.is_admin && (
+          {(me?.is_staff || me?.is_admin) && (
             <button id="nav-admin" onClick={() => go("/admin")} className={linkCls(route === "/admin")}>
               <Shield className="h-3.5 w-3.5 text-emerald-400" />
               Quản trị
@@ -130,7 +130,7 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
               <User className="h-4 w-4" />
               Tài khoản
             </button>
-            {me?.is_admin && (
+            {(me?.is_staff || me?.is_admin) && (
               <button onClick={() => go("/admin")} className={`w-full justify-start ${linkCls(route === "/admin")}`}>
                 <Shield className="h-4 w-4 text-emerald-400" />
                 Quản trị

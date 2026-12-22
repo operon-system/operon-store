@@ -26,8 +26,18 @@ Cửa hàng sản phẩm số của hệ sinh thái **Operon** — live tại **
   - **Gia hạn:** Kích hoạt / cộng tháng / ghi chú nội bộ và gửi email xác nhận cho khách.
   - **Kho Key:** Nhập key hàng loạt mã hóa **AES-256-GCM** + tùy chọn đăng restock lên Group Announcement.
   - **Sản phẩm:** Full Product Studio CMS (tạo/sửa/ẩn/xóa sản phẩm & biến thể, kéo thả upload ảnh lên `store-media`, gallery, highlights, hướng dẫn kích hoạt, FAQs, xem trước thẻ live, tính lãi gộp & biên %).
-  - **Thanh toán:** Quản lý tài khoản ngân hàng VietQR (chọn BIN Napas + preview QR live + cảnh báo STK demo `0000123456789`), bật/tắt cổng, sửa số ví MoMo, hướng dẫn gắn SePay Webhook.
+  - **Thanh toán:** Quản lý tài khoản ngân hàng VietQR (chọn BIN Napas + preview QR live + cảnh báo STK demo `0000123456789`), bật/tắt cổng, sửa số ví MoMo, hướng dẫn gắn SePay Webhook *(chỉ `admin`)*.
+  - **Phân quyền:** Quản lý danh sách tài khoản, gán vai trò (`admin` / `merchant` / `reseller` / `customer`), cấu hình `%` chiết khấu đại lý, khóa/mở tài khoản *(chỉ `admin`)*.
   - **Thông báo TG:** Gửi bản tin vào kênh `Tu Quet - Announcement`.
+
+## Phân quyền RBAC (`app_metadata.store_role`)
+
+| Vai trò | Phạm vi |
+| :--- | :--- |
+| **`admin`** (`platform_role=superadmin`) | Toàn quyền Merchant Studio (bao gồm đổi STK VietQR, SePay, cổng thanh toán và phân quyền tài khoản) |
+| **`merchant`** | Vận hành hàng ngày: sản phẩm, ảnh bìa, kho key, duyệt đơn, đổi key bảo hành, gia hạn, thông báo TG (chặn `403` ở Thanh toán & Phân quyền) |
+| **`reseller`** | Xem sản phẩm nội bộ (`tenant_only`), hưởng chiết khấu đại lý `%` cấu hình server-side (chặn `403` ở `/admin`) |
+| **`customer`** | Mua sắm công khai, quản lý Ví Xu, đơn hàng và gia hạn cá nhân (chặn `403` ở `/admin` & SP nội bộ) |
 
 ## Phát triển local (`apps/web`)
 

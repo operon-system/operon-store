@@ -70,6 +70,19 @@ export function subStatusMeta(status: string): { label: string; className: strin
   }
 }
 
+export function storeRoleMeta(role: string | undefined): { label: string; className: string } {
+  switch (role) {
+    case "admin":
+      return { label: "Quản trị viên", className: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25" }
+    case "merchant":
+      return { label: "Vận hành shop", className: "bg-sky-500/10 text-sky-400 border-sky-500/25" }
+    case "reseller":
+      return { label: "Đại lý bán sỉ", className: "bg-amber-500/10 text-amber-400 border-amber-500/25" }
+    default:
+      return { label: "Khách hàng", className: "bg-white/5 text-zinc-300 border-white/10" }
+  }
+}
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
