@@ -16,6 +16,7 @@ const TELEGRAM_ANNOUNCEMENT_CHAT_ID = (Deno.env.get("TELEGRAM_ANNOUNCEMENT_CHAT_
 const RESEND_API_KEY = (Deno.env.get("RESEND_API_KEY") ?? "").trim()
 const RESEND_FROM_EMAIL = (Deno.env.get("RESEND_FROM_EMAIL") ?? "Operon Store <store@tuquet.com>").trim()
 const SEPAY_WEBHOOK_KEY = (Deno.env.get("SEPAY_WEBHOOK_KEY") ?? "").trim()
+const CRON_SECRET = (Deno.env.get("CRON_SECRET") ?? "").trim()
 
 const sql = postgres(SUPABASE_DB_URL, {
   max: 3,
@@ -551,6 +552,55 @@ Deno.serve(async (req: Request) => {
     }
 
     // -------------------------------------------------------------------------
+    // Public Coupon Validate
+    // -------------------------------------------------------------------------
+    if (method === "POST" && route === "/coupons/validate") {
+      if (isRateLimited(req, "coupon", 20, 60_000)) {
+        return errRes(req, "Bạn kiểm tra mã quá nhanh. Vui lòng thử lại sau 1 phút.", 429)
+      }
+      const b = await req.json()
+      const code = String(b.code ?? "").trim().toUpperCase().slice(0, 40)
+      const subtotal = Math.max(0, Math.floor(Number(b.subtotal_credits ?? 0) || 0))
+      if (!code) return errRes(req, "Vui lòng nhập mã giảm giá.")
+      const [c] = await sql<{
+        id: string
+        code: string
+        discount_type: string
+        discount_value: number
+        min_order_credits: number
+        max_uses: number | null
+        used_count: number
+        expires_at: string | null
+        is_active: boolean
+        note: string | null
+      }[]>`SELECT * FROM commerce.coupons WHERE UPPER(code) = ${code} LIMIT 1`
+      if (!c || !c.is_active) return errRes(req, "Mã giảm giá không tồn tại hoặc đã tắt.", 404)
+      if (c.expires_at && new Date(c.expires_at) <= new Date()) {
+        return errRes(req, "Mã giảm giá đã hết hạn.")
+      }
+      if (c.max_uses !== null && c.used_count >= c.max_uses) {
+        return errRes(req, "Mã giảm giá đã hết lượt sử dụng.")
+      }
+      if (subtotal < Number(c.min_order_credits)) {
+        return errRes(req, `Đơn hàng tối thiểu ${Number(c.min_order_credits)} Xu để áp dụng mã này.`)
+      }
+      const rawDiscount =
+        c.discount_type === "percent"
+          ? Math.floor((subtotal * Math.min(80, Number(c.discount_value))) / 100)
+          : Math.min(subtotal, Number(c.discount_value))
+      const discount = Math.max(0, Math.min(subtotal - 1, rawDiscount))
+      return json(req, {
+        valid: true,
+        code: c.code,
+        discount_type: c.discount_type,
+        discount_value: Number(c.discount_value),
+        discount_credits: discount,
+        net_credits: Math.max(1, subtotal - discount),
+        note: c.note,
+      })
+    }
+
+    // -------------------------------------------------------------------------
     // Checkout (Guest + Auth + Ví Xu / VietQR / MoMo)
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/checkout") {
@@ -595,7 +645,7 @@ Deno.serve(async (req: Request) => {
         }
         const [row] = await tx<{ res: Record<string, unknown> }[]>`
           SELECT commerce.create_checkout_order(
-            ${JSON.stringify(rpcItems)}::jsonb,
+            ${sql.json(rpcItems as any)},
             ${paymentMethod}::varchar,
             ${user?.defaultTenantId ?? null}::uuid,
             ${gatewayCode}::varchar,
@@ -611,13 +661,13 @@ Deno.serve(async (req: Request) => {
         }
         await tx`
           UPDATE commerce.orders
-          SET metadata = ${JSON.stringify(mergedMeta)}::jsonb,
+          SET metadata = ${sql.json(mergedMeta as any)},
               notes = ${body.notes ? String(body.notes).slice(0, 500) : null},
               buyer_user_id = COALESCE(buyer_user_id, ${user?.id ?? null}::uuid)
           WHERE id = ${orderObj.id}
         `
 
-        // Apply server-controlled reseller discount on pending external-payment orders
+        // Apply best single discount (server-controlled reseller % OR valid coupon) on pending VND orders
         const ordAny = resObj.order as {
           id: string
           status: string
@@ -625,6 +675,7 @@ Deno.serve(async (req: Request) => {
           total_credits: number
           discount_credits?: number
           payment_intent_id?: string | null
+          metadata?: Record<string, unknown>
         }
         const piAny = resObj.payment_intent as {
           id?: string
@@ -632,35 +683,72 @@ Deno.serve(async (req: Request) => {
           pay_amount?: number
           checkout_payload?: Record<string, unknown>
         } | null
-        if (
-          user?.storeRole === "reseller" &&
-          user.discountPercent > 0 &&
-          ordAny.status === "pending_payment" &&
-          piAny?.id &&
-          piAny.pay_currency === "VND"
-        ) {
+        const requestedCoupon = body.coupon_code ? String(body.coupon_code).trim().toUpperCase().slice(0, 40) : ""
+        if (ordAny.status === "pending_payment" && piAny?.id && piAny.pay_currency === "VND") {
           const subtotal = Number(ordAny.subtotal_credits ?? ordAny.total_credits)
-          const discount = Math.floor((subtotal * user.discountPercent) / 100)
-          const netCredits = Math.max(1, subtotal - discount)
-          const netVnd = netCredits * 1000
-          const nextCp = { ...(piAny.checkout_payload ?? {}), pay_amount: netVnd }
-          if (typeof nextCp.qr_image_url === "string") {
-            nextCp.qr_image_url = nextCp.qr_image_url.replace(/amount=\d+/, `amount=${netVnd}`)
+          const resellerDiscount =
+            user?.storeRole === "reseller" && user.discountPercent > 0
+              ? Math.floor((subtotal * user.discountPercent) / 100)
+              : 0
+
+          let couponRow: { id: string; code: string; discount_type: string; discount_value: number; min_order_credits: number; max_uses: number | null; used_count: number; expires_at: string | null; is_active: boolean } | null = null
+          let couponDiscount = 0
+          if (requestedCoupon) {
+            const [c] = await tx<typeof couponRow[]>`
+              SELECT id, code, discount_type, discount_value, min_order_credits, max_uses, used_count, expires_at, is_active
+              FROM commerce.coupons WHERE UPPER(code) = ${requestedCoupon} FOR UPDATE
+            `
+            if (
+              c &&
+              c.is_active &&
+              (!c.expires_at || new Date(c.expires_at) > new Date()) &&
+              (c.max_uses === null || c.used_count < c.max_uses) &&
+              subtotal >= Number(c.min_order_credits)
+            ) {
+              couponRow = c
+              const rawC =
+                c.discount_type === "percent"
+                  ? Math.floor((subtotal * Math.min(80, Number(c.discount_value))) / 100)
+                  : Math.min(subtotal, Number(c.discount_value))
+              couponDiscount = Math.max(0, Math.min(subtotal - 1, rawC))
+            }
           }
-          await tx`
-            UPDATE commerce.orders
-            SET discount_credits = ${discount}, total_credits = ${netCredits}
-            WHERE id = ${ordAny.id}
-          `
-          await tx`
-            UPDATE billing.payment_intents
-            SET amount_credits = ${netCredits}, pay_amount = ${netVnd}, checkout_payload = ${JSON.stringify(nextCp)}::jsonb
-            WHERE id = ${piAny.id}::uuid
-          `
-          ordAny.discount_credits = discount
-          ordAny.total_credits = netCredits
-          piAny.pay_amount = netVnd
-          piAny.checkout_payload = nextCp
+
+          let appliedDiscount = 0
+          let discountSource: Record<string, unknown> = {}
+          if (couponRow && couponDiscount >= resellerDiscount && couponDiscount > 0) {
+            appliedDiscount = couponDiscount
+            discountSource = { coupon_code: couponRow.code, discount_source: "coupon" }
+            await tx`UPDATE commerce.coupons SET used_count = used_count + 1, updated_at = timezone('utc'::text, now()) WHERE id = ${couponRow.id}`
+          } else if (resellerDiscount > 0) {
+            appliedDiscount = Math.min(subtotal - 1, resellerDiscount)
+            discountSource = { reseller_discount_percent: user?.discountPercent ?? 0, discount_source: "reseller" }
+          }
+
+          if (appliedDiscount > 0) {
+            const netCredits = Math.max(1, subtotal - appliedDiscount)
+            const netVnd = netCredits * 1000
+            const nextCp = { ...(piAny.checkout_payload ?? {}), pay_amount: netVnd }
+            if (typeof nextCp.qr_image_url === "string") {
+              nextCp.qr_image_url = nextCp.qr_image_url.replace(/amount=\d+/, `amount=${netVnd}`)
+            }
+            const nextMeta = { ...mergedMeta, ...discountSource }
+            await tx`
+              UPDATE commerce.orders
+              SET discount_credits = ${appliedDiscount}, total_credits = ${netCredits}, metadata = ${sql.json(nextMeta as any)}
+              WHERE id = ${ordAny.id}
+            `
+            await tx`
+              UPDATE billing.payment_intents
+              SET amount_credits = ${netCredits}, pay_amount = ${netVnd}, checkout_payload = ${sql.json(nextCp as any)}
+              WHERE id = ${piAny.id}::uuid
+            `
+            ordAny.discount_credits = appliedDiscount
+            ordAny.total_credits = netCredits
+            ordAny.metadata = nextMeta
+            piAny.pay_amount = netVnd
+            piAny.checkout_payload = nextCp
+          }
         }
 
         return resObj
@@ -956,7 +1044,7 @@ Deno.serve(async (req: Request) => {
             ${productType}, ${b.visibility === "tenant_only" ? "tenant_only" : "public"},
             ${b.is_active !== false}, ${b.thumbnail_url ?? null},
             ${Array.isArray(b.tags) ? b.tags : []},
-            ${JSON.stringify(config)}::jsonb, ${Number(b.sort_order ?? 10)}
+            ${sql.json(config as any)}, ${Number(b.sort_order ?? 10)}
           )
           RETURNING *
         `
@@ -1009,7 +1097,7 @@ Deno.serve(async (req: Request) => {
               tags = ${Array.isArray(b.tags) ? b.tags : sql`tags`},
               sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
               product_type = ${nextType}::commerce.product_type,
-              fulfillment_config = ${JSON.stringify(mergedConfig)}::jsonb,
+              fulfillment_config = ${sql.json(mergedConfig as any)},
               updated_at = timezone('utc'::text, now())
           WHERE id = ${id}
           RETURNING *
@@ -1050,7 +1138,7 @@ Deno.serve(async (req: Request) => {
             ${Number(b.price_credits)}, ${b.compare_at_credits ? Number(b.compare_at_credits) : null},
             ${mode === "license_key" ? "serialized" : "unlimited"},
             1, ${Number(b.max_qty ?? 20)},
-            ${JSON.stringify(payload)}::jsonb, TRUE, ${Number(b.sort_order ?? 1)}
+            ${sql.json(payload as any)}, TRUE, ${Number(b.sort_order ?? 1)}
           )
           RETURNING *
         `
@@ -1082,7 +1170,7 @@ Deno.serve(async (req: Request) => {
               stock_mode = ${nextStockMode},
               is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
               sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
-              fulfillment_payload = ${JSON.stringify(mergedPayload)}::jsonb,
+              fulfillment_payload = ${sql.json(mergedPayload as any)},
               updated_at = timezone('utc'::text, now())
           WHERE id = ${id}
           RETURNING *
@@ -1144,7 +1232,7 @@ Deno.serve(async (req: Request) => {
           SET name = COALESCE(${b.name ?? null}, name),
               is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
               sort_order = COALESCE(${b.sort_order !== undefined ? Number(b.sort_order) : null}, sort_order),
-              public_config = ${JSON.stringify(mergedCfg)}::jsonb,
+              public_config = ${sql.json(mergedCfg as any)},
               updated_at = timezone('utc'::text, now())
           WHERE id = ${id}
           RETURNING *
@@ -1228,7 +1316,7 @@ Deno.serve(async (req: Request) => {
         const [settled] = await sql<{ res: Record<string, unknown> }[]>`
           SELECT billing.settle_payment_intent(
             ${order.payment_intent_id}::uuid, NULL, ${"manual_admin_" + Date.now()}, NULL,
-            ${JSON.stringify({ approved_by: user.email })}::jsonb, TRUE
+            ${sql.json({ approved_by: user.email } as any)}, TRUE
           ) AS res
         `
         const subsCreated = await syncSubscriptionsForOrder(order.id)
@@ -1285,7 +1373,7 @@ Deno.serve(async (req: Request) => {
           await tx`
             UPDATE commerce.order_deliveries
             SET stock_item_id = ${nextKey.id},
-                delivered_payload = jsonb_build_object('secret_payload', ${nextKey.secret_payload}, 'public_hint', ${nextKey.public_hint}, 'warranty_replaced_at', timezone('utc'::text, now()))
+                delivered_payload = jsonb_build_object('secret_payload', ${nextKey.secret_payload}::text, 'public_hint', ${nextKey.public_hint}::text, 'warranty_replaced_at', timezone('utc'::text, now()))
             WHERE id = ${delivery.id}
           `
           await tx`
@@ -1352,7 +1440,7 @@ Deno.serve(async (req: Request) => {
           const encrypted = await encryptPayload(line)
           await sql`
             INSERT INTO commerce.stock_items (variant_id, batch_code, secret_payload, public_hint, status, metadata)
-            VALUES (${variantId}, ${batchCode}, ${encrypted}, ${hint}, 'available', ${JSON.stringify({ encrypted: encrypted.startsWith("enc:v1:"), imported_by: user.email })}::jsonb)
+            VALUES (${variantId}, ${batchCode}, ${encrypted}, ${hint}, 'available', ${sql.json({ encrypted: encrypted.startsWith("enc:v1:"), imported_by: user.email } as any)})
           `
           imported++
         }
@@ -1543,7 +1631,141 @@ Deno.serve(async (req: Request) => {
         return json(req, { ok: true, id: targetId, is_banned: !currentlyBanned })
       }
 
+      // Coupons CRUD (admin & merchant)
+      if (method === "GET" && route === "/admin/coupons") {
+        const coupons = await sql`
+          SELECT id, code, discount_type, discount_value, min_order_credits,
+                 max_uses, used_count, expires_at, is_active, note, created_at
+          FROM commerce.coupons
+          ORDER BY created_at DESC
+        `
+        return json(req, {
+          coupons: coupons.map((c) => ({
+            ...c,
+            discount_value: Number(c.discount_value),
+            min_order_credits: Number(c.min_order_credits),
+          })),
+        })
+      }
+
+      if (method === "POST" && route === "/admin/coupons") {
+        const b = await req.json()
+        const code = String(b.code ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 40)
+        const discountType = b.discount_type === "fixed_credits" ? "fixed_credits" : "percent"
+        const rawVal = Math.floor(Number(b.discount_value ?? 0))
+        if (!code || rawVal <= 0) return errRes(req, "Cần nhập mã hợp lệ và giá trị giảm > 0.")
+        const discountValue = discountType === "percent" ? Math.min(80, rawVal) : rawVal
+        const minOrder = Math.max(0, Math.floor(Number(b.min_order_credits ?? 0) || 0))
+        const maxUses = b.max_uses ? Math.max(1, Math.floor(Number(b.max_uses))) : null
+        const expiresAt = b.expires_at ? new Date(String(b.expires_at)).toISOString() : null
+        const [coupon] = await sql`
+          INSERT INTO commerce.coupons (code, discount_type, discount_value, min_order_credits, max_uses, expires_at, is_active, note)
+          VALUES (${code}, ${discountType}, ${discountValue}, ${minOrder}, ${maxUses}, ${expiresAt}, ${b.is_active !== false}, ${b.note ? String(b.note).slice(0, 200) : null})
+          RETURNING *
+        `
+        return json(req, {
+          coupon: {
+            ...coupon,
+            discount_value: Number(coupon.discount_value),
+            min_order_credits: Number(coupon.min_order_credits),
+          },
+        }, 201)
+      }
+
+      if (method === "PATCH" && /^\/admin\/coupons\/[0-9a-f-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        const b = await req.json()
+        const [coupon] = await sql`
+          UPDATE commerce.coupons
+          SET is_active = COALESCE(${typeof b.is_active === "boolean" ? b.is_active : null}, is_active),
+              note = ${b.note !== undefined ? (b.note ? String(b.note).slice(0, 200) : null) : sql`note`},
+              max_uses = ${b.max_uses !== undefined ? (b.max_uses ? Math.max(1, Math.floor(Number(b.max_uses))) : null) : sql`max_uses`},
+              updated_at = timezone('utc'::text, now())
+          WHERE id = ${id}
+          RETURNING *
+        `
+        if (!coupon) return errRes(req, "Không tìm thấy mã giảm giá.", 404)
+        return json(req, { coupon })
+      }
+
+      if (method === "DELETE" && /^\/admin\/coupons\/[0-9a-f-]+$/i.test(route)) {
+        const id = route.split("/").pop()!
+        await sql`DELETE FROM commerce.coupons WHERE id = ${id}`
+        return json(req, { ok: true })
+      }
+
+      // Manual trigger: refresh subscription statuses & send expiring_soon reminders
+      if (method === "POST" && route === "/admin/subscriptions/send-reminders") {
+        const [ref] = await sql<{ res: { marked_expired: number; marked_expiring: number } }[]>`
+          SELECT commerce.refresh_subscription_statuses() AS res
+        `
+        const expiring = await sql<{ id: string; buyer_email: string; product_name: string; variant_name: string; target_account: string; expires_at: string }[]>`
+          SELECT id, buyer_email, product_name, variant_name, target_account, expires_at
+          FROM commerce.customer_subscriptions
+          WHERE status = 'expiring_soon'::commerce.subscription_status
+          ORDER BY expires_at ASC LIMIT 50
+        `
+        let emailsSent = 0
+        for (const s of expiring) {
+          if (!s.buyer_email) continue
+          const exp = new Date(s.expires_at).toISOString().slice(0, 10)
+          const ok = await sendEmail(
+            s.buyer_email,
+            `[Operon Store] Nhắc gia hạn gói ${s.product_name} (hết hạn ${exp})`,
+            `<h3 style="margin:0 0 10px;color:#fafafa;">Gói dịch vụ của bạn sắp hết hạn</h3><p>Gói <strong>${escapeHtml(s.product_name)} (${escapeHtml(s.variant_name)})</strong> cho tài khoản <code style="color:#d4d4d8;">${escapeHtml(s.target_account)}</code> sẽ hết hạn vào ngày <strong>${exp}</strong>.</p><p>Gia hạn 1 chạm ngay tại <a href="https://store.tuquet.com/account" style="color:#10b981;">store.tuquet.com/account</a> để không gián đoạn sử dụng.</p>`,
+          )
+          if (ok) emailsSent++
+        }
+        await sendTelegram(
+          "notification",
+          `<b>⏰ Rà soát hạn thuê bao</b>\nSắp hết hạn (≤ 3 ngày): <b>${expiring.length}</b>\nVừa chuyển hết hạn: <b>${ref?.res?.marked_expired ?? 0}</b>\nĐã gửi email nhắc: <b>${emailsSent}</b>`,
+        )
+        return json(req, {
+          ok: true,
+          marked_expired: ref?.res?.marked_expired ?? 0,
+          marked_expiring: ref?.res?.marked_expiring ?? 0,
+          expiring_count: expiring.length,
+          emails_sent: emailsSent,
+        })
+      }
+
       return errRes(req, "Admin endpoint not found", 404)
+    }
+
+    // -------------------------------------------------------------------------
+    // Scheduled Daily Digest (secured by CRON_SECRET header)
+    // -------------------------------------------------------------------------
+    if (method === "POST" && route === "/cron/daily-digest") {
+      if (!CRON_SECRET) return errRes(req, "CRON_SECRET chưa được cấu hình", 503)
+      const auth = req.headers.get("authorization") ?? ""
+      if (auth !== `Bearer ${CRON_SECRET}`) return errRes(req, "Unauthorized", 401)
+      const [released] = await sql<{ cnt: number }[]>`SELECT commerce.release_expired_reservations(NULL) AS cnt`
+      const [ref] = await sql<{ res: { marked_expired: number; marked_expiring: number } }[]>`
+        SELECT commerce.refresh_subscription_statuses() AS res
+      `
+      const expiring = await sql<{ buyer_email: string; product_name: string; variant_name: string; target_account: string; expires_at: string }[]>`
+        SELECT buyer_email, product_name, variant_name, target_account, expires_at
+        FROM commerce.customer_subscriptions
+        WHERE status = 'expiring_soon'::commerce.subscription_status
+        LIMIT 50
+      `
+      let emailsSent = 0
+      for (const s of expiring) {
+        if (!s.buyer_email) continue
+        const exp = new Date(s.expires_at).toISOString().slice(0, 10)
+        if (
+          await sendEmail(
+            s.buyer_email,
+            `[Operon Store] Nhắc gia hạn gói ${s.product_name} (hết hạn ${exp})`,
+            `<h3 style="margin:0 0 10px;color:#fafafa;">Gói dịch vụ của bạn sắp hết hạn</h3><p>Gói <strong>${escapeHtml(s.product_name)} (${escapeHtml(s.variant_name)})</strong> cho tài khoản <code>${escapeHtml(s.target_account)}</code> sẽ hết hạn vào <strong>${exp}</strong>.</p><p>Gia hạn tại <a href="https://store.tuquet.com/account" style="color:#10b981;">store.tuquet.com/account</a>.</p>`,
+          )
+        ) emailsSent++
+      }
+      await sendTelegram(
+        "notification",
+        `<b>🌅 Báo cáo tự động hằng ngày</b>\nKey giữ chỗ đã nhả: <b>${released?.cnt ?? 0}</b>\nGói sắp hết hạn: <b>${expiring.length}</b> (gửi ${emailsSent} mail)\nGói mới hết hạn: <b>${ref?.res?.marked_expired ?? 0}</b>`,
+      )
+      return json(req, { ok: true, released: released?.cnt ?? 0, expiring_count: expiring.length, emails_sent: emailsSent })
     }
 
     // -------------------------------------------------------------------------
@@ -1562,12 +1784,12 @@ Deno.serve(async (req: Request) => {
       const transferCode = match[0]
       const inserted = await sql`
         INSERT INTO commerce.webhook_events (provider, external_tx_id, transfer_code, amount, payload)
-        VALUES ('sepay', ${txId}, ${transferCode}, ${amount}, ${JSON.stringify(payload)}::jsonb)
+        VALUES ('sepay', ${txId}, ${transferCode}, ${amount}, ${sql.json(payload as any)})
         ON CONFLICT (provider, external_tx_id) DO NOTHING RETURNING id
       `
       if (inserted.length === 0) return json(req, { ok: true, duplicate: true })
       const [settled] = await sql<{ res: { intent_id?: string; target_id?: string } }[]>`
-        SELECT billing.settle_payment_intent(NULL, ${transferCode}, ${txId}, ${amount}, ${JSON.stringify(payload)}::jsonb, FALSE) AS res
+        SELECT billing.settle_payment_intent(NULL, ${transferCode}, ${txId}, ${amount}, ${sql.json(payload as any)}, FALSE) AS res
       `
       if (settled?.res?.target_id) await syncSubscriptionsForOrder(settled.res.target_id)
       await sendTelegram("notification", `<b>💸 VietQR tự động khớp: <code>${transferCode}</code></b>\nSố tiền: ${new Intl.NumberFormat("vi-VN").format(amount)}đ`)

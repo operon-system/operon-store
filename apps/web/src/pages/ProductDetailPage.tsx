@@ -19,6 +19,7 @@ import { discountPercent, formatVndFromXu, formatXu } from "../lib/format"
 interface ProductDetailPageProps {
   slug: string
   fallbackProduct?: Product | null
+  resellerDiscountPercent?: number
   navigate: (path: string) => void
   onAddToCart: (item: CartItem, buyNow: boolean) => void
 }
@@ -26,6 +27,7 @@ interface ProductDetailPageProps {
 export function ProductDetailPage({
   slug,
   fallbackProduct,
+  resellerDiscountPercent = 0,
   navigate,
   onAddToCart,
 }: ProductDetailPageProps) {
@@ -227,23 +229,51 @@ export function ProductDetailPage({
 
           {/* Active Price Anchor */}
           {selectedVariant && (
-            <div className="flex items-baseline gap-3 border-y border-white/[0.07] py-4">
-              <span className="text-3xl font-bold tracking-tight text-zinc-50">
-                {formatVndFromXu(selectedVariant.price_credits * qty)}
-              </span>
-              {selectedVariant.compare_at_credits && selectedVariant.compare_at_credits > selectedVariant.price_credits && (
-                <span className="text-sm text-zinc-500 line-through">
-                  {formatVndFromXu(selectedVariant.compare_at_credits * qty)}
+            <div className="space-y-2 border-y border-white/[0.07] py-4">
+              <div className="flex items-baseline gap-3">
+                <span className="text-3xl font-bold tracking-tight text-zinc-50">
+                  {formatVndFromXu(
+                    resellerDiscountPercent > 0
+                      ? Math.max(1, selectedVariant.price_credits * qty - Math.floor((selectedVariant.price_credits * qty * resellerDiscountPercent) / 100))
+                      : selectedVariant.price_credits * qty,
+                  )}
                 </span>
-              )}
-              {pct > 0 && (
-                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-400">
-                  Tiết kiệm {pct}%
+                {resellerDiscountPercent > 0 ? (
+                  <span className="text-sm text-zinc-500 line-through">
+                    {formatVndFromXu(selectedVariant.price_credits * qty)}
+                  </span>
+                ) : (
+                  selectedVariant.compare_at_credits &&
+                  selectedVariant.compare_at_credits > selectedVariant.price_credits && (
+                    <span className="text-sm text-zinc-500 line-through">
+                      {formatVndFromXu(selectedVariant.compare_at_credits * qty)}
+                    </span>
+                  )
+                )}
+                {resellerDiscountPercent > 0 ? (
+                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">
+                    Đại lý -{resellerDiscountPercent}%
+                  </span>
+                ) : (
+                  pct > 0 && (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-400">
+                      Tiết kiệm {pct}%
+                    </span>
+                  )
+                )}
+                <span className="mono ml-auto text-xs text-zinc-500">
+                  {formatXu(
+                    resellerDiscountPercent > 0
+                      ? Math.max(1, selectedVariant.price_credits * qty - Math.floor((selectedVariant.price_credits * qty * resellerDiscountPercent) / 100))
+                      : selectedVariant.price_credits * qty,
+                  )}
                 </span>
+              </div>
+              {resellerDiscountPercent > 0 && (
+                <p className="text-[11px] text-amber-300/90">
+                  Giá ưu đãi đại lý áp dụng tự động khi thanh toán qua VietQR / MoMo.
+                </p>
               )}
-              <span className="mono ml-auto text-xs text-zinc-500">
-                {formatXu(selectedVariant.price_credits * qty)}
-              </span>
             </div>
           )}
 

@@ -92,6 +92,33 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function csvCell(val: unknown): string {
+  let s = val === null || val === undefined ? "" : String(val)
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  return `"${s.replace(/"/g, '""')}"`
+}
+
+export function downloadCsv(filename: string, headers: string[], rows: unknown[][]): void {
+  const lines = [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))]
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export function downloadTextFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8;" })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export const HERO_ARTWORK_URL =
   "https://dswhacsoaxgpfnkaxnhz.supabase.co/storage/v1/object/public/store-media/hero/hero-showcase.jpg"
 

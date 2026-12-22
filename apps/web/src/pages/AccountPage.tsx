@@ -14,11 +14,13 @@ import {
   Lock,
   CheckCircle2,
   ArrowLeft,
+  Download,
 } from "lucide-react"
 import { supabase } from "../lib/supabase"
 import { apiFetch } from "../lib/api"
 import {
   copyToClipboard,
+  downloadTextFile,
   formatDate,
   formatDateTime,
   formatVndFromXu,
@@ -543,6 +545,24 @@ export function AccountPage({
                   </div>
                   {keyDeliveries.length > 0 && (
                     <div className="mt-3.5 space-y-2 border-t border-white/[0.06] pt-3.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-zinc-400">
+                          Key / Tài khoản đã giao ({keyDeliveries.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const lines = keyDeliveries.map((d) =>
+                              String(d.delivered_payload.secret_payload ?? ""),
+                            )
+                            downloadTextFile(`${o.order_code}-keys.txt`, lines.join("\n"))
+                          }}
+                          className="btn-secondary !px-2.5 !py-1 !text-[11px]"
+                        >
+                          <Download className="h-3 w-3" />
+                          Tải .txt
+                        </button>
+                      </div>
                       {keyDeliveries.map((d) => {
                         const val = String(d.delivered_payload.secret_payload ?? "")
                         const show = revealed[d.id]

@@ -24,9 +24,13 @@ import {
   RotateCcw,
   Image as ImageIcon,
   Users,
+  Tag,
+  Download,
+  Bell,
 } from "lucide-react"
 import { apiFetch } from "../lib/api"
 import {
+  downloadCsv,
   formatDate,
   formatDateTime,
   formatVndFromXu,
@@ -39,6 +43,7 @@ import { AdminGuideTab, type AdminOverviewStats } from "../components/admin/Admi
 import { AdminProductEditor } from "../components/admin/AdminProductEditor"
 import { AdminPaymentsTab } from "../components/admin/AdminPaymentsTab"
 import { AdminUsersTab } from "../components/admin/AdminUsersTab"
+import { AdminCouponsTab } from "../components/admin/AdminCouponsTab"
 
 interface AdminPageProps {
   me: MeResponse | null
@@ -53,6 +58,7 @@ type AdminTab =
   | "subs"
   | "vault"
   | "catalog"
+  | "coupons"
   | "payments"
   | "users"
   | "announce"
@@ -323,6 +329,56 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
     }
   }
 
+  const handleExportOrdersCsv = () => {
+    downloadCsv(
+      `operon-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Mã đơn", "Email", "Trạng thái", "Cổng TT", "Mã CK", "Tổng (VND)", "Xu", "Ngày tạo"],
+      orders.map((o) => [
+        o.order_code,
+        o.buyer_email ?? "",
+        o.status,
+        o.payment_method,
+        o.transfer_code ?? "",
+        o.total_credits * 1000,
+        o.total_credits,
+        o.created_at,
+      ]),
+    )
+    flash("Đã xuất file CSV đơn hàng!")
+  }
+
+  const handleExportVaultCsv = () => {
+    if (!vault) return
+    downloadCsv(
+      `operon-vault-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["SKU", "Sản phẩm", "Biến thể", "Sẵn kho", "Đang giữ", "Đã bán"],
+      vault.summary.map((r) => [
+        r.sku,
+        r.product_name,
+        r.variant_name,
+        r.real_available,
+        r.real_reserved,
+        r.real_sold,
+      ]),
+    )
+    flash("Đã xuất file CSV tồn kho!")
+  }
+
+  const handleSendReminders = async () => {
+    try {
+      const res = await apiFetch<{ expiring_count: number; emails_sent: number; marked_expired: number }>(
+        "/admin/subscriptions/send-reminders",
+        { method: "POST" },
+      )
+      flash(
+        `Đã rà soát hạn: ${res.expiring_count} sắp hết hạn (${res.emails_sent} email nhắc), ${res.marked_expired} vừa hết hạn.`,
+      )
+      loadAll()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rà soát hạn thất bại.")
+    }
+  }
+
   const navItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: "guide", label: "Bắt đầu", icon: <Sparkles className="h-4 w-4" /> },
     { id: "overview", label: "Tổng quan", icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -340,6 +396,7 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
     },
     { id: "vault", label: "Kho Key", icon: <KeyRound className="h-4 w-4" /> },
     { id: "catalog", label: "Sản phẩm", icon: <Package className="h-4 w-4" /> },
+    { id: "coupons", label: "Khuyến mãi", icon: <Tag className="h-4 w-4" /> },
     ...(me.is_admin
       ? [
           { id: "payments" as AdminTab, label: "Thanh toán", icon: <CreditCard className="h-4 w-4" /> },
@@ -522,6 +579,18 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
 
           {tab === "orders" && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-zinc-400">Tổng {orders.length} đơn hàng gần nhất</span>
+                <button
+                  type="button"
+                  disabled={orders.length === 0}
+                  onClick={handleExportOrdersCsv}
+                  className="btn-secondary !px-3 !py-1.5 !text-xs disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Xuất CSV đơn hàng
+                </button>
+              </div>
               {orders.length === 0 ? (
                 <div className="surface-card rounded-2xl p-10 text-center text-sm text-zinc-400">
                   Chưa có đơn hàng nào.
@@ -615,6 +684,19 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
 
           {tab === "subs" && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-zinc-400">
+                  Cron tự động cập nhật trạng thái 09:00 hằng ngày (UTC+7)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSendReminders}
+                  className="btn-secondary !px-3 !py-1.5 !text-xs"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  Rà soát &amp; Gửi nhắc gia hạn
+                </button>
+              </div>
               {subs.length === 0 ? (
                 <div className="surface-card rounded-2xl p-10 text-center text-sm text-zinc-400">
                   Chưa có gói thuê bao nào cần theo dõi.
@@ -668,6 +750,19 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
           {tab === "vault" && vault && (
             <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
               <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-zinc-400">
+                    Tự động nhả key giữ chỗ quá 15 phút mỗi 10 phút
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleExportVaultCsv}
+                    className="btn-secondary !px-3 !py-1.5 !text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Xuất CSV tồn kho
+                  </button>
+                </div>
                 <div className="surface-card overflow-x-auto rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-white/[0.08] bg-white/[0.02] text-zinc-400">
@@ -931,6 +1026,14 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
                 })}
               </div>
             </div>
+          )}
+
+          {tab === "coupons" && (
+            <AdminCouponsTab
+              onSaved={(msg) => {
+                flash(msg)
+              }}
+            />
           )}
 
           {tab === "payments" && me.is_admin && (

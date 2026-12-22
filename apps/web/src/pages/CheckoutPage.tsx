@@ -100,6 +100,10 @@ export function CheckoutPage({
   >([])
   const [copiedKey, setCopiedKey] = useState<string>("")
   const [checking, setChecking] = useState(false)
+  const [couponInput, setCouponInput] = useState("")
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount_credits: number; note: string | null } | null>(null)
+  const [couponErr, setCouponErr] = useState("")
+  const [couponLoading, setCouponLoading] = useState(false)
 
   useEffect(() => {
     if (me?.user?.email && !email) setEmail(me.user.email)
@@ -116,8 +120,42 @@ export function CheckoutPage({
     [items],
   )
   const totalXu = items.reduce((s, i) => s + i.price_credits * i.quantity, 0)
+  const resellerDiscountPct = me?.store_role === "reseller" ? (me.discount_percent ?? 0) : 0
+  const resellerDiscountXu = resellerDiscountPct > 0 ? Math.floor((totalXu * resellerDiscountPct) / 100) : 0
+  const couponDiscountXu = appliedCoupon?.discount_credits ?? 0
+  const isExternalGateway = selectedGateway !== "internal_wallet"
+  const activeDiscountXu = isExternalGateway ? Math.max(resellerDiscountXu, couponDiscountXu) : 0
+  const activeDiscountLabel =
+    activeDiscountXu <= 0
+      ? ""
+      : couponDiscountXu >= resellerDiscountXu && appliedCoupon
+        ? `Mã ${appliedCoupon.code}`
+        : `Chiết khấu đại lý ${resellerDiscountPct}%`
+  const finalXu = Math.max(1, totalXu - activeDiscountXu)
   const walletBalance = me?.wallets?.[0]?.balance_credits ?? 0
   const hasWallet = Boolean(me?.default_tenant_id)
+
+  const handleApplyCoupon = async () => {
+    const clean = couponInput.trim().toUpperCase()
+    if (!clean) return
+    setCouponErr("")
+    setCouponLoading(true)
+    try {
+      const res = await apiFetch<{ valid: boolean; code: string; discount_credits: number; note: string | null }>(
+        "/coupons/validate",
+        {
+          method: "POST",
+          body: JSON.stringify({ code: clean, subtotal_credits: totalXu }),
+        },
+      )
+      setAppliedCoupon({ code: res.code, discount_credits: res.discount_credits, note: res.note })
+    } catch (err) {
+      setAppliedCoupon(null)
+      setCouponErr(err instanceof Error ? err.message : "Mã giảm giá không hợp lệ.")
+    } finally {
+      setCouponLoading(false)
+    }
+  }
 
   const handleCopy = async (key: string, val: string) => {
     const ok = await copyToClipboard(val)
@@ -211,6 +249,7 @@ export function CheckoutPage({
           payment_method: paymentMethod,
           gateway_code: selectedGateway,
           buyer_email: trimmedEmail,
+          coupon_code: isExternalGateway && appliedCoupon ? appliedCoupon.code : undefined,
           notes: notes.trim() || undefined,
         }),
       })
@@ -660,7 +699,7 @@ export function CheckoutPage({
           <button type="submit" disabled={submitting} className="btn-accent w-full !py-3.5 !text-sm">
             {submitting
               ? "Đang khởi tạo đơn hàng..."
-              : `Đặt hàng · ${formatVndFromXu(totalXu)}`}
+              : `Đặt hàng · ${formatVndFromXu(finalXu)}`}
           </button>
 
           <div className="flex items-center justify-center gap-2 text-[11px] text-zinc-500">
@@ -709,12 +748,61 @@ export function CheckoutPage({
             ))}
           </ul>
 
-          <div className="mt-3 border-t border-white/[0.08] pt-4">
-            <div className="flex items-baseline justify-between">
+          {isExternalGateway && (
+            <div className="mt-3 border-t border-white/[0.08] pt-3">
+              <div className="flex gap-2">
+                <input
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="Mã giảm giá"
+                  className="input-dark mono !py-1.5 !text-xs uppercase"
+                />
+                <button
+                  type="button"
+                  disabled={couponLoading || !couponInput.trim()}
+                  onClick={handleApplyCoupon}
+                  className="btn-secondary shrink-0 !px-3 !py-1.5 !text-xs"
+                >
+                  {couponLoading ? "..." : "Áp dụng"}
+                </button>
+              </div>
+              {couponErr && <p className="mt-1.5 text-[11px] text-rose-400">{couponErr}</p>}
+              {appliedCoupon && (
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-emerald-400">
+                  <span>Đã áp dụng mã {appliedCoupon.code}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCoupon(null)
+                      setCouponInput("")
+                    }}
+                    className="text-zinc-400 hover:text-zinc-100"
+                  >
+                    Bỏ
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-4">
+            {activeDiscountXu > 0 && (
+              <>
+                <div className="flex justify-between text-xs text-zinc-400">
+                  <span>Tạm tính</span>
+                  <span>{formatVndFromXu(totalXu)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-emerald-400">
+                  <span>{activeDiscountLabel}</span>
+                  <span>-{formatVndFromXu(activeDiscountXu)}</span>
+                </div>
+              </>
+            )}
+            <div className="flex items-baseline justify-between pt-1">
               <span className="text-xs font-medium text-zinc-400">Tổng thanh toán</span>
               <div className="text-right">
-                <div className="text-xl font-semibold text-zinc-50">{formatVndFromXu(totalXu)}</div>
-                <div className="mono text-[11px] text-zinc-500">{formatXu(totalXu)}</div>
+                <div className="text-xl font-semibold text-zinc-50">{formatVndFromXu(finalXu)}</div>
+                <div className="mono text-[11px] text-zinc-500">{formatXu(finalXu)}</div>
               </div>
             </div>
           </div>

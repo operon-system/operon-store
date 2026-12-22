@@ -217,3 +217,17 @@ export interface SubscriptionRecord {
   admin_note?: string | null
   created_at: string
 }
+
+export interface CouponRecord {
+  id: string
+  code: string
+  discount_type: "percent" | "fixed_credits"
+  discount_value: number
+  min_order_credits: number
+  max_uses: number | null
+  used_count: number
+  expires_at: string | null
+  is_active: boolean
+  note: string | null
+  created_at: string
+}

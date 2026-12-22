@@ -179,6 +179,9 @@ export function App() {
           <ProductDetailPage
             slug={productSlug}
             fallbackProduct={matchedProduct}
+            resellerDiscountPercent={
+              me?.store_role === "reseller" ? (me.discount_percent ?? 0) : 0
+            }
             navigate={navigate}
             onAddToCart={addToCart}
           />
