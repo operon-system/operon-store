@@ -368,7 +368,22 @@ export function ProductDetailPage({
             </button>
 
             <p className="text-center text-[11px] text-zinc-500">
-              {cfg.warranty_note || "Hỗ trợ kỹ thuật nhanh qua Telegram"} · Thông tin nhận gói điền ở bước thanh toán
+              {cfg.warranty_note || "Hỗ trợ kỹ thuật nhanh qua Telegram"} ·{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/warranty")}
+                className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-zinc-200"
+              >
+                Chính sách bảo hành
+              </button>{" "}
+              ·{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/guide")}
+                className="underline decoration-white/20 underline-offset-2 transition-colors hover:text-zinc-200"
+              >
+                Hướng dẫn mua
+              </button>
             </p>
           </div>
         </div>

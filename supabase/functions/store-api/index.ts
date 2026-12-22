@@ -186,6 +186,33 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
 }
 
 // -----------------------------------------------------------------------------
+// Lightweight per-isolate rate limiter (defense-in-depth for public endpoints)
+// -----------------------------------------------------------------------------
+const rateLimitBuckets = new Map<string, number[]>()
+
+function isRateLimited(req: Request, scope: string, maxRequests: number, windowMs: number): boolean {
+  const ip =
+    req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  const key = `${scope}:${ip}`
+  const now = Date.now()
+  const fresh = (rateLimitBuckets.get(key) ?? []).filter((ts) => now - ts < windowMs)
+  if (fresh.length >= maxRequests) {
+    rateLimitBuckets.set(key, fresh)
+    return true
+  }
+  fresh.push(now)
+  rateLimitBuckets.set(key, fresh)
+  if (rateLimitBuckets.size > 2000) {
+    for (const [k, list] of rateLimitBuckets) {
+      if (list.every((ts) => now - ts >= windowMs)) rateLimitBuckets.delete(k)
+    }
+  }
+  return false
+}
+
+// -----------------------------------------------------------------------------
 // Auth & RBAC Helpers (app_metadata is server-controlled)
 // -----------------------------------------------------------------------------
 type StoreRole = "admin" | "merchant" | "reseller" | "customer"
@@ -455,10 +482,20 @@ Deno.serve(async (req: Request) => {
         variantsByProd.set(v.product_id, list)
       }
 
+      const [demoBank] = await sql<{ has_demo: boolean }[]>`
+        SELECT EXISTS(
+          SELECT 1 FROM billing.bank_receiving_accounts
+          WHERE is_active = TRUE AND account_no = '0000123456789'
+        ) AS has_demo
+      `
+
       return json(req, {
         categories,
         products: products.map((p) => ({ ...p, variants: variantsByProd.get(p.id) ?? [] })),
         gateways,
+        store_meta: {
+          demo_payment_active: Boolean(demoBank?.has_demo),
+        },
       })
     }
 
@@ -517,15 +554,19 @@ Deno.serve(async (req: Request) => {
     // Checkout (Guest + Auth + Ví Xu / VietQR / MoMo)
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/checkout") {
+      if (isRateLimited(req, "checkout", 10, 60_000)) {
+        return errRes(req, "Bạn thao tác quá nhanh. Vui lòng thử lại sau 1 phút.", 429)
+      }
       const user = await getAuthUser(req)
       const body = await req.json()
       const items = Array.isArray(body.items) ? body.items : []
       if (items.length === 0) return errRes(req, "Giỏ hàng trống.")
+      if (items.length > 25) return errRes(req, "Tối đa 25 sản phẩm mỗi đơn hàng.")
 
       const paymentMethod = String(body.payment_method ?? "bank_transfer")
       const gatewayCode = body.gateway_code ? String(body.gateway_code) : null
       const buyerEmail = String(body.buyer_email ?? user?.email ?? "").trim()
-      if (!buyerEmail || !buyerEmail.includes("@")) {
+      if (!buyerEmail || buyerEmail.length > 180 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
         return errRes(req, "Vui lòng nhập email hợp lệ để nhận đơn hàng.")
       }
       if (paymentMethod === "internal_wallet" && !user?.defaultTenantId) {
@@ -534,7 +575,7 @@ Deno.serve(async (req: Request) => {
 
       const rpcItems = items.map((i: { variant_id: string; quantity?: number }) => ({
         variant_id: i.variant_id,
-        quantity: Math.max(1, Number(i.quantity ?? 1)),
+        quantity: Math.min(100, Math.max(1, Math.floor(Number(i.quantity ?? 1) || 1))),
       }))
       const itemInputs: Record<string, { target_account?: string; renew_subscription_id?: string }> = {}
       for (const i of items) {
@@ -655,9 +696,12 @@ Deno.serve(async (req: Request) => {
     // Guest Order Lookup
     // -------------------------------------------------------------------------
     if (method === "POST" && route === "/orders/lookup") {
+      if (isRateLimited(req, "lookup", 20, 60_000)) {
+        return errRes(req, "Bạn tra cứu quá nhanh. Vui lòng thử lại sau 1 phút.", 429)
+      }
       const body = await req.json()
-      const orderCode = String(body.order_code ?? "").trim().toUpperCase()
-      const claimToken = String(body.claim_token ?? "").trim()
+      const orderCode = String(body.order_code ?? "").trim().toUpperCase().slice(0, 40)
+      const claimToken = String(body.claim_token ?? "").trim().slice(0, 128)
       if (!orderCode || !claimToken) return errRes(req, "Cần nhập đủ Mã đơn hàng và Claim Token.")
 
       const [row] = await sql<{ res: Record<string, unknown> }[]>`

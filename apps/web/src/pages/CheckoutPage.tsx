@@ -23,6 +23,7 @@ interface CheckoutPageProps {
   items: CartItem[]
   gateways: PaymentGateway[]
   me: MeResponse | null
+  demoPaymentActive?: boolean
   onClearCart: () => void
   onRefreshMe: () => void
   navigate: (path: string) => void
@@ -62,6 +63,7 @@ export function CheckoutPage({
   items,
   gateways,
   me,
+  demoPaymentActive = false,
   onClearCart,
   onRefreshMe,
   navigate,
@@ -590,6 +592,14 @@ export function CheckoutPage({
           {/* Payment gateways */}
           <div className="surface-card rounded-2xl p-6">
             <h2 className="text-sm font-semibold text-zinc-100">Phương thức thanh toán</h2>
+            {demoPaymentActive && (
+              <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-amber-200/90">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <span>
+                  <strong className="font-medium text-amber-200">Chế độ thử nghiệm:</strong> Hệ thống đang dùng tài khoản ngân hàng mẫu, chưa mở nhận chuyển khoản thật. Thông báo này sẽ tự ẩn khi quản trị viên cập nhật STK thật.
+                </span>
+              </div>
+            )}
             <div className="mt-4 space-y-2.5">
               {gateways.map((g) => {
                 const disabled = g.channel === "internal_wallet" && !hasWallet

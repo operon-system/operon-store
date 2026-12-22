@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useState } from "react"
 import { Navbar } from "./components/Navbar"
 import { CartDrawer } from "./components/CartDrawer"
 import { OperonLogo } from "./components/OperonLogo"
@@ -7,7 +7,7 @@ import { ProductDetailPage } from "./pages/ProductDetailPage"
 import { CheckoutPage } from "./pages/CheckoutPage"
 import { LookupPage } from "./pages/LookupPage"
 import { AccountPage } from "./pages/AccountPage"
-import { AdminPage } from "./pages/AdminPage"
+import { InfoPage, type InfoPageKind } from "./pages/InfoPage"
 import { apiFetch } from "./lib/api"
 import { supabase } from "./lib/supabase"
 import type {
@@ -17,6 +17,10 @@ import type {
   PaymentGateway,
   Product,
 } from "./lib/types"
+
+const AdminPage = lazy(() =>
+  import("./pages/AdminPage").then((m) => ({ default: m.AdminPage })),
+)
 
 const CART_KEY = "operon_store_cart_v1"
 
@@ -34,6 +38,7 @@ export function App() {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [gateways, setGateways] = useState<PaymentGateway[]>([])
+  const [demoPaymentActive, setDemoPaymentActive] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [me, setMe] = useState<MeResponse | null>(null)
@@ -70,10 +75,12 @@ export function App() {
         categories: Category[]
         products: Product[]
         gateways: PaymentGateway[]
+        store_meta?: { demo_payment_active?: boolean }
       }>("/catalog")
       setCategories(data.categories ?? [])
       setProducts(data.products ?? [])
       setGateways(data.gateways ?? [])
+      setDemoPaymentActive(Boolean(data.store_meta?.demo_payment_active))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi kết nối máy chủ.")
     } finally {
@@ -148,6 +155,14 @@ export function App() {
   const productMatch = route.match(/^\/p\/([a-z0-9-]+)\/?$/i)
   const productSlug = productMatch ? decodeURIComponent(productMatch[1]) : null
   const matchedProduct = productSlug ? products.find((p) => p.slug === productSlug) ?? null : null
+  const infoKind: InfoPageKind | null =
+    route === "/warranty"
+      ? "warranty"
+      : route === "/guide"
+        ? "guide"
+        : route === "/terms"
+          ? "terms"
+          : null
 
   return (
     <div className="flex min-h-screen flex-col bg-[#09090B] text-zinc-100">
@@ -167,11 +182,14 @@ export function App() {
             navigate={navigate}
             onAddToCart={addToCart}
           />
+        ) : infoKind ? (
+          <InfoPage kind={infoKind} navigate={navigate} />
         ) : route === "/checkout" ? (
           <CheckoutPage
             items={cart}
             gateways={gateways}
             me={me}
+            demoPaymentActive={demoPaymentActive}
             onClearCart={() => setCart([])}
             onRefreshMe={loadMe}
             navigate={navigate}
@@ -189,11 +207,19 @@ export function App() {
             navigate={navigate}
           />
         ) : route === "/admin" ? (
-          <AdminPage
-            me={me}
-            navigate={navigate}
-            onCatalogChanged={loadCatalog}
-          />
+          <Suspense
+            fallback={
+              <div className="surface-card mx-auto max-w-md rounded-2xl p-10 text-center text-sm text-zinc-400">
+                Đang tải Merchant Studio...
+              </div>
+            }
+          >
+            <AdminPage
+              me={me}
+              navigate={navigate}
+              onCatalogChanged={loadCatalog}
+            />
+          </Suspense>
         ) : (
           <StoreHome
             categories={categories}
@@ -208,7 +234,7 @@ export function App() {
       </main>
 
       <footer className="border-t border-white/[0.08] bg-[#09090B]">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-7 text-xs text-zinc-500 sm:flex-row sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-7 text-xs text-zinc-500 sm:flex-row sm:px-6">
           <div className="flex items-center gap-2">
             <OperonLogo size={16} ariaLabel="Operon" className="shrink-0 opacity-90" />
             <span>
@@ -217,31 +243,27 @@ export function App() {
               <span className="text-zinc-400">Store</span> · Hệ sinh thái Operon
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-5">
-            <button
-              onClick={() => navigate("/")}
-              className="transition-colors hover:text-zinc-200"
-            >
-              Sản phẩm
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <button onClick={() => navigate("/guide")} className="transition-colors hover:text-zinc-200">
+              Hướng dẫn
             </button>
-            <button
-              onClick={() => navigate("/lookup")}
-              className="transition-colors hover:text-zinc-200"
-            >
+            <button onClick={() => navigate("/warranty")} className="transition-colors hover:text-zinc-200">
+              Bảo hành
+            </button>
+            <button onClick={() => navigate("/terms")} className="transition-colors hover:text-zinc-200">
+              Điều khoản
+            </button>
+            <button onClick={() => navigate("/lookup")} className="transition-colors hover:text-zinc-200">
               Tra cứu đơn
             </button>
-            <button
-              onClick={() => navigate("/account")}
-              className="transition-colors hover:text-zinc-200"
-            >
+            <button onClick={() => navigate("/account")} className="transition-colors hover:text-zinc-200">
               Tài khoản
             </button>
-            <button
-              onClick={() => navigate("/admin")}
-              className="transition-colors hover:text-zinc-200"
-            >
-              Quản trị
-            </button>
+            {(me?.is_staff || me?.is_admin) && (
+              <button onClick={() => navigate("/admin")} className="transition-colors hover:text-zinc-200">
+                Quản trị
+              </button>
+            )}
             <a
               href="https://operon.tuquet.com"
               target="_blank"
