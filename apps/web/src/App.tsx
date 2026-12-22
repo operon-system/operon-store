@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Navbar } from "./components/Navbar"
 import { CartDrawer } from "./components/CartDrawer"
+import { OperonLogo } from "./components/OperonLogo"
 import { StoreHome } from "./pages/StoreHome"
 import { ProductDetailPage } from "./pages/ProductDetailPage"
 import { CheckoutPage } from "./pages/CheckoutPage"
@@ -209,10 +210,11 @@ export function App() {
       <footer className="border-t border-white/[0.08] bg-[#09090B]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-7 text-xs text-zinc-500 sm:flex-row sm:px-6">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <OperonLogo size={16} ariaLabel="Operon" className="shrink-0 opacity-90" />
             <span>
               © {new Date().getFullYear()}{" "}
-              <span className="font-medium text-zinc-200">Operon Store</span> · Hệ sinh thái Operon
+              <span className="font-semibold text-zinc-200">Operon</span>{" "}
+              <span className="text-zinc-400">Store</span> · Hệ sinh thái Operon
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-5">

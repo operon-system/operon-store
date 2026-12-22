@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import type { MeResponse } from "../lib/types"
 import { formatXu } from "../lib/format"
+import { OperonLogo } from "./OperonLogo"
 
 interface NavbarProps {
   route: string
@@ -43,14 +44,13 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
         <button
           id="nav-brand"
           onClick={() => go("/")}
-          className="flex items-center gap-2.5 text-left"
+          className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-zinc-900 text-zinc-50">
-            <span className="mono text-xs font-bold tracking-tight">OP</span>
-          </div>
+          <OperonLogo size={26} ariaLabel="Operon Store" className="shrink-0" />
           <div className="leading-tight">
-            <div className="text-[13px] font-semibold tracking-tight text-zinc-50">
-              Operon Store
+            <div className="text-[14px] tracking-tight">
+              <span className="font-semibold text-zinc-50">Operon</span>{" "}
+              <span className="font-normal text-zinc-400">Store</span>
             </div>
             <div className="mono text-[10px] text-zinc-500">store.tuquet.com</div>
           </div>

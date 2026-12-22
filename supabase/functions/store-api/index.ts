@@ -169,6 +169,7 @@ async function sendTelegram(channel: "notification" | "announcement", html: stri
 
 async function sendEmail(to: string, subject: string, html: string): Promise<boolean> {
   if (!RESEND_API_KEY || !to) return false
+  const wrapped = `<div style="font-family:'Be Vietnam Pro',Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#09090b;color:#f4f4f5;padding:32px;border-radius:14px;max-width:560px;margin:0 auto;border:1px solid #27272a;"><div style="display:flex;align-items:center;gap:10px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid #27272a;"><img src="https://store.tuquet.com/logo-mark.png" width="28" height="28" alt="Operon Store" style="border-radius:6px;display:block;" /><span style="font-size:15px;letter-spacing:-0.3px;"><strong style="color:#fafafa;font-weight:600;">Operon</strong> <span style="color:#a1a1aa;font-weight:400;">Store</span></span></div><div style="font-size:14px;line-height:1.65;color:#e4e4e7;">${html}</div><div style="margin-top:24px;padding-top:16px;border-top:1px solid #27272a;font-size:12px;color:#71717a;">Hệ sinh thái Operon · <a href="https://store.tuquet.com" style="color:#d4d4d8;text-decoration:none;">store.tuquet.com</a></div></div>`
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -176,7 +177,7 @@ async function sendEmail(to: string, subject: string, html: string): Promise<boo
         Authorization: `Bearer ${RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [to], subject, html }),
+      body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [to], subject, html: wrapped }),
     })
     return r.ok
   } catch {
