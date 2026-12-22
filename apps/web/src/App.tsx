@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useState } from "react"
+import { Navbar } from "./components/Navbar"
+import { CartDrawer } from "./components/CartDrawer"
+import { ProductModal } from "./components/ProductModal"
+import { StoreHome } from "./pages/StoreHome"
+import { CheckoutPage } from "./pages/CheckoutPage"
+import { LookupPage } from "./pages/LookupPage"
+import { AccountPage } from "./pages/AccountPage"
+import { AdminPage } from "./pages/AdminPage"
+import { apiFetch } from "./lib/api"
+import { supabase } from "./lib/supabase"
+import type {
+  CartItem,
+  Category,
+  MeResponse,
+  PaymentGateway,
+  Product,
+} from "./lib/types"
+
+const CART_KEY = "operon_store_cart_v1"
+
+function readStoredCart(): CartItem[] {
+  try {
+    const raw = localStorage.getItem(CART_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+export function App() {
+  const [route, setRoute] = useState<string>(() => window.location.pathname || "/")
+  const [categories, setCategories] = useState<Category[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [gateways, setGateways] = useState<PaymentGateway[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [me, setMe] = useState<MeResponse | null>(null)
+  const [cart, setCart] = useState<CartItem[]>(readStoredCart)
+  const [cartOpen, setCartOpen] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
+
+  const navigate = useCallback((path: string) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, "", path)
+    }
+    setRoute(path)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }, [])
+
+  useEffect(() => {
+    const onPop = () => setRoute(window.location.pathname || "/")
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart))
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart])
+
+  const loadCatalog = useCallback(async () => {
+    setLoading(true)
+    setError("")
+    try {
+      const data = await apiFetch<{
+        categories: Category[]
+        products: Product[]
+        gateways: PaymentGateway[]
+      }>("/catalog")
+      setCategories(data.categories ?? [])
+      setProducts(data.products ?? [])
+      setGateways(data.gateways ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi kết nối máy chủ.")
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const loadMe = useCallback(async () => {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) {
+      setMe(null)
+      return
+    }
+    try {
+      const res = await apiFetch<MeResponse>("/me")
+      setMe(res)
+    } catch {
+      setMe(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadCatalog()
+    loadMe()
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      loadMe()
+      loadCatalog()
+    })
+    return () => sub.subscription.unsubscribe()
+  }, [loadCatalog, loadMe])
+
+  const addToCart = (item: CartItem, buyNow: boolean) => {
+    setCart((prev) => {
+      const idx = prev.findIndex((x) => x.variant_id === item.variant_id)
+      if (idx >= 0) {
+        const next = [...prev]
+        next[idx] = {
+          ...next[idx],
+          quantity: next[idx].quantity + item.quantity,
+          target_account: item.target_account ?? next[idx].target_account,
+          renew_subscription_id: item.renew_subscription_id ?? next[idx].renew_subscription_id,
+        }
+        return next
+      }
+      return [...prev, item]
+    })
+    if (buyNow) {
+      setCartOpen(false)
+      navigate("/checkout")
+    } else {
+      setCartOpen(true)
+    }
+  }
+
+  const handleRenewSubscription = (subItem: CartItem) => {
+    const matchedVariant = products
+      .flatMap((p) => p.variants)
+      .find((v) => v.id === subItem.variant_id)
+    const price = matchedVariant?.price_credits ?? subItem.price_credits
+    addToCart({ ...subItem, price_credits: price, sku: matchedVariant?.sku ?? subItem.sku }, true)
+  }
+
+  const cartCount = cart.reduce((s, i) => s + i.quantity, 0)
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar
+        route={route}
+        navigate={navigate}
+        cartCount={cartCount}
+        onOpenCart={() => setCartOpen(true)}
+        me={me}
+      />
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-8 sm:px-6">
+        {route === "/checkout" ? (
+          <CheckoutPage
+            items={cart}
+            gateways={gateways}
+            me={me}
+            onClearCart={() => setCart([])}
+            onRefreshMe={loadMe}
+            navigate={navigate}
+          />
+        ) : route === "/lookup" ? (
+          <LookupPage />
+        ) : route === "/account" ? (
+          <AccountPage
+            me={me}
+            onAuthChange={() => {
+              loadMe()
+              loadCatalog()
+            }}
+            onRenewSubscription={handleRenewSubscription}
+            navigate={navigate}
+          />
+        ) : route === "/admin" ? (
+          <AdminPage
+            me={me}
+            navigate={navigate}
+            onCatalogChanged={loadCatalog}
+          />
+        ) : (
+          <StoreHome
+            categories={categories}
+            products={products}
+            loading={loading}
+            error={error}
+            onSelectProduct={setSelectedProduct}
+            onRetry={loadCatalog}
+          />
+        )}
+      </main>
+
+      <footer className="border-t border-zinc-200/80 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:px-6">
+          <div>
+            © {new Date().getFullYear()} <span className="font-semibold text-zinc-800">Operon Store</span> · Hệ sinh thái Operon
+          </div>
+          <div className="flex items-center gap-4">
+            <button onClick={() => navigate("/lookup")} className="hover:text-zinc-950">
+              Tra cứu đơn
+            </button>
+            <button onClick={() => navigate("/account")} className="hover:text-zinc-950">
+              Tài khoản
+            </button>
+            <a
+              href="https://operon.tuquet.com"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-zinc-950"
+            >
+              Operon Console
+            </a>
+          </div>
+        </div>
+      </footer>
+
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={cart}
+        onUpdateQty={(vid, qty) =>
+          setCart((prev) => prev.map((x) => (x.variant_id === vid ? { ...x, quantity: qty } : x)))
+        }
+        onRemove={(vid) => setCart((prev) => prev.filter((x) => x.variant_id !== vid))}
+        onCheckout={() => {
+          setCartOpen(false)
+          navigate("/checkout")
+        }}
+      />
+
+      <ProductModal
+        product={selectedProduct}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={addToCart}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,157 @@
+export interface Category {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  icon: string | null
+  sort_order: number
+}
+
+export interface ProductVariant {
+  id: string
+  product_id: string
+  sku: string
+  name: string
+  price_credits: number
+  compare_at_credits: number | null
+  stock_mode: "serialized" | "unlimited" | "finite_counter"
+  available_stock: number
+  sold_count: number
+  min_qty: number
+  max_qty: number
+  sort_order: number
+  is_active?: boolean
+  fulfillment_payload: {
+    delivery_mode?: "license_key" | "subscription_months" | string
+    duration_months?: number | null
+    is_perpetual?: boolean
+    warranty_days?: number
+    cost_credits?: number
+    [key: string]: unknown
+  }
+}
+
+export interface Product {
+  id: string
+  category_id: string | null
+  category_slug: string | null
+  category_name: string | null
+  slug: string
+  name: string
+  short_description: string | null
+  description: string | null
+  product_type: "serial_stock" | "resource" | "digital_file" | "wallet_credit"
+  visibility: "public" | "tenant_only"
+  thumbnail_url: string | null
+  tags: string[]
+  fulfillment_config: {
+    delivery_mode?: "license_key" | "subscription_months" | string
+    requires_input?: boolean
+    input_label?: string | null
+    input_placeholder?: string | null
+    is_perpetual?: boolean
+    warranty_days?: number
+    warranty_note?: string | null
+    badge?: string | null
+    is_demo_catalog?: boolean
+    [key: string]: unknown
+  }
+  variants: ProductVariant[]
+}
+
+export interface PaymentGateway {
+  id: string
+  name: string
+  channel: "internal_wallet" | "bank_transfer" | "e_wallet" | "card_intl" | "crypto"
+  driver: string
+  currency: string
+  rate_per_credit: string | number
+  public_config: Record<string, unknown>
+  sort_order: number
+}
+
+export interface CartItem {
+  variant_id: string
+  product_id: string
+  product_slug: string
+  product_name: string
+  variant_name: string
+  sku: string
+  price_credits: number
+  quantity: number
+  delivery_mode: string
+  requires_input?: boolean
+  input_label?: string | null
+  target_account?: string
+  renew_subscription_id?: string
+}
+
+export interface WalletInfo {
+  tenant_id: string
+  tenant_name: string
+  balance_credits: number
+  total_topped_up_credits: number
+  total_spent_credits: number
+}
+
+export interface MeResponse {
+  user: { id: string; email: string }
+  profile: { id: string; email: string; full_name: string | null; avatar_url: string | null } | null
+  is_admin: boolean
+  default_tenant_id: string | null
+  wallets: WalletInfo[]
+}
+
+export interface DeliveryRecord {
+  id: string
+  order_id: string
+  order_item_id: string
+  delivery_type: string
+  delivered_payload: Record<string, unknown>
+  created_at: string
+}
+
+export interface OrderRecord {
+  id: string
+  order_code: string
+  buyer_email: string | null
+  payment_method: string
+  payment_intent_id: string | null
+  total_credits: number
+  status: string
+  metadata?: Record<string, unknown>
+  transfer_code?: string | null
+  intent_status?: string | null
+  pay_amount?: number | string | null
+  pay_currency?: string | null
+  checkout_payload?: Record<string, unknown> | null
+  paid_at: string | null
+  fulfilled_at: string | null
+  created_at: string
+  items?: Array<{
+    id: string
+    product_name: string
+    variant_name: string
+    quantity: number
+    unit_price_credits: number
+    total_price_credits: number
+  }>
+  deliveries?: DeliveryRecord[]
+}
+
+export interface SubscriptionRecord {
+  id: string
+  buyer_email?: string
+  product_id: string
+  variant_id: string
+  product_name: string
+  variant_name: string
+  target_account: string
+  duration_months: number
+  status: "pending_provision" | "active" | "expiring_soon" | "expired" | "canceled"
+  started_at: string | null
+  expires_at: string | null
+  last_order_code: string | null
+  admin_note?: string | null
+  created_at: string
+}
