@@ -1,0 +1,5 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#09090b" />
+  <rect x="19" y="19" width="474" height="474" rx="109" fill="none" stroke="#fafafa" stroke-opacity="0.14" stroke-width="6" />
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fafafa" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="224" letter-spacing="-8">TN</text>
+</svg>

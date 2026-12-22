@@ -12,6 +12,7 @@ import {
 import type { MeResponse } from "../lib/types"
 import { formatXu } from "../lib/format"
 import { OperonLogo } from "./OperonLogo"
+import { EcosystemSwitcher } from "./EcosystemSwitcher"
 
 interface NavbarProps {
   route: string
@@ -102,6 +103,8 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
               </span>
             )}
           </button>
+
+          <EcosystemSwitcher />
 
           <button
             id="nav-mobile-toggle"

@@ -29,10 +29,28 @@ export default async function Nav() {
           <div className="flex items-center h-full">
             <LocalizedClientLink
               href="/"
-              className="txt-compact-xlarge-plus hover:text-ui-fg-base uppercase"
+              className="flex items-center gap-2 hover:text-ui-fg-base tracking-tight"
               data-testid="nav-store-link"
             >
-              Medusa Store
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 400 400"
+                fill="none"
+                aria-hidden="true"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M200 14C294.993 14 372 91.007 372 186V342C372 366.301 352.301 386 328 386C296 386 296 351 264 351C232 351 232 386 200 386C168 386 168 351 136 351C104 351 104 386 72 386C47.699 386 28 366.301 28 342V186C28 91.007 105.007 14 200 14Z"
+                  fill="currentColor"
+                />
+                <rect x="112" y="154" width="56" height="64" rx="28" fill="#ffffff" />
+                <rect x="232" y="154" width="56" height="64" rx="28" fill="#ffffff" />
+              </svg>
+              <span className="txt-compact-xlarge-plus">
+                <span className="font-semibold">Operon</span>{" "}
+                <span className="font-normal text-ui-fg-subtle">Store</span>
+              </span>
             </LocalizedClientLink>
           </div>
 

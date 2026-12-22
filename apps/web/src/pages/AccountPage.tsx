@@ -605,7 +605,24 @@ export function AccountPage({
       )}
 
       {tab === "security" && (
-        <form onSubmit={handleUpdatePassword} className="surface-card max-w-md space-y-4 rounded-2xl p-6">
+        <div className="max-w-md space-y-4">
+          {import.meta.env.VITE_OPERON_ACCOUNT_URL && (
+            <div className="surface-card flex items-center justify-between gap-3 rounded-2xl p-4">
+              <div>
+                <div className="text-xs font-semibold text-zinc-100">Operon ID</div>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Quản lý hồ sơ, mật khẩu &amp; bảo mật tập trung.
+                </p>
+              </div>
+              <a
+                href={`${String(import.meta.env.VITE_OPERON_ACCOUNT_URL).replace(/\/$/, "")}/?return_to=${encodeURIComponent(window.location.href)}`}
+                className="btn-secondary shrink-0 !px-3 !py-1.5 !text-xs"
+              >
+                Mở Operon ID
+              </a>
+            </div>
+          )}
+          <form onSubmit={handleUpdatePassword} className="surface-card space-y-4 rounded-2xl p-6">
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">Đổi mật khẩu tài khoản</h2>
             <p className="mt-1 text-xs text-zinc-400">
@@ -651,7 +668,8 @@ export function AccountPage({
           <button type="submit" disabled={pwLoading} className="btn-primary !px-5">
             {pwLoading ? "Đang cập nhật..." : "Cập nhật mật khẩu"}
           </button>
-        </form>
+          </form>
+        </div>
       )}
     </div>
   )
