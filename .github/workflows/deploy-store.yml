@@ -26,17 +26,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check Cloudflare secrets
+      - name: Check deployment env
         id: cf
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SB_ANON: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
         run: |
-          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ] && [ -n "$SB_ANON" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare secrets not configured; skipping deploy."
+            echo "Cloudflare or VITE_SUPABASE_ANON_KEY not configured; skipping deploy."
           fi
 
       - name: Setup Node
@@ -45,7 +46,10 @@ jobs:
           node-version: 22
 
       - name: Install & build apps/web
+        if: steps.cf.outputs.ready == 'true'
         env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://dswhacsoaxgpfnkaxnhz.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
           VITE_OPERON_ACCOUNT_URL: https://account.tuquet.com
         run: |
           npm --prefix apps/web ci || npm --prefix apps/web install
