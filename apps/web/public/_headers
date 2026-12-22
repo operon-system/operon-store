@@ -20,3 +20,6 @@
 
 /favicon-32x32.png
   Cache-Control: public, max-age=86400
+
+/screenshots/*.png
+  Cache-Control: public, max-age=86400
