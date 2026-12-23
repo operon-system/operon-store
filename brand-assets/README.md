@@ -15,3 +15,4 @@ Hệ thống nhận diện **đơn sắc tối giản** (zinc / white / `#09090B
 - **Ghost body (Dark):** `#FFFFFF` → `#E4E4E7` → `#D4D4D8` (mắt `#09090B`)
 - **Ghost body (Light):** `#52525B` → `#3F3F46` → `#27272A` (mắt `#FAFAFA`)
 - **Typography lockup:** `Operon` (`600`, `#FAFAFA`) + tên phân hệ (`400`, `#A1A1AA`)
+- **Ecosystem Switcher:** Biểu tượng Ghost chỉ dùng cho header lockup, favicon và app icon; bên trong menu chuyển đổi dùng glyph đơn sắc Lucide (`Terminal`, `ShoppingBag`, `BookOpenCheck`, `Cloud`, `UserRound`) để phân biệt nhanh từng phân hệ.
