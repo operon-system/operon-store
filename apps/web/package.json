@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/google-sans-flex": "^5.3.5",
     "@supabase/supabase-js": "^2.49.4",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",

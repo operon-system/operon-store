@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@adyen/adyen-web": "^6.46.0",
+    "@fontsource-variable/google-sans-flex": "^5.3.5",
     "@headlessui/react": "^2.2.0",
     "@medusajs/icons": "2.25.1",
     "@medusajs/instantsearch-adapter": "2.25.1",
