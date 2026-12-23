@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "tuquet-hooks",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "hooks.tuquet.com",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "SEPAY_UPSTREAM_URL": "https://dswhacsoaxgpfnkaxnhz.supabase.co/functions/v1/store-api/webhooks/sepay"
+  }
+}
