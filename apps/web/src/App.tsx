@@ -270,10 +270,10 @@ export function App() {
             <a
               href="https://operon.tuquet.com"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener"
               className="transition-colors hover:text-zinc-200"
             >
-              Operon Console
+              Operon
             </a>
           </div>
         </div>

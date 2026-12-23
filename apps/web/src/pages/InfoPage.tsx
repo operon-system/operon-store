@@ -48,7 +48,7 @@ export function InfoPage({ kind, navigate }: InfoPageProps) {
         <article className="surface-card space-y-6 rounded-2xl p-6 sm:p-8">
           <header>
             <div className="mono text-[11px] uppercase tracking-wider text-zinc-400">
-              Operon Store · Warranty Policy
+              Store · Warranty Policy
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-50">
               Chính sách bảo hành &amp; đổi trả
@@ -64,7 +64,7 @@ export function InfoPage({ kind, navigate }: InfoPageProps) {
               <ul className="mt-3 space-y-2 text-xs leading-relaxed text-zinc-400">
                 <li>• Bảo hành 1 đổi 1 nếu key báo lỗi khi kích hoạt lần đầu đúng hướng dẫn.</li>
                 <li>• Key bảo hành mới được xuất trực tiếp từ kho mã hóa AES-256-GCM và gửi lại qua email đơn hàng.</li>
-                <li>• Vui lòng lưu lại Mã đơn hàng và Claim Token (hoặc đăng nhập Operon ID) để đối chiếu nhanh.</li>
+                <li>• Vui lòng lưu lại Mã đơn hàng và Claim Token (hoặc đăng nhập ID) để đối chiếu nhanh.</li>
               </ul>
             </div>
             <div className="rounded-xl border border-white/[0.08] bg-[#0D0D10] p-5">
@@ -101,7 +101,7 @@ export function InfoPage({ kind, navigate }: InfoPageProps) {
         <article className="surface-card space-y-6 rounded-2xl p-6 sm:p-8">
           <header>
             <div className="mono text-[11px] uppercase tracking-wider text-zinc-400">
-              Operon Store · Buying Guide
+              Store · Buying Guide
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-50">
               Hướng dẫn mua hàng &amp; nhận key
@@ -159,7 +159,7 @@ export function InfoPage({ kind, navigate }: InfoPageProps) {
         <article className="surface-card space-y-5 rounded-2xl p-6 sm:p-8">
           <header>
             <div className="mono text-[11px] uppercase tracking-wider text-zinc-400">
-              Operon Store · Terms of Service
+              Store · Terms of Service
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-50">
               Điều khoản sử dụng
@@ -171,7 +171,7 @@ export function InfoPage({ kind, navigate }: InfoPageProps) {
             <section className="rounded-xl border border-white/[0.08] bg-[#0D0D10] p-4">
               <h2 className="text-sm font-semibold text-zinc-100">1. Phạm vi dịch vụ</h2>
               <p className="mt-1.5">
-                Operon Store (<span className="mono text-zinc-200">store.tuquet.com</span>) phân phối sản phẩm số, gói cước AI/Cloud và bản quyền phần mềm trong hệ sinh thái Operon. Thông tin chi tiết từng sản phẩm, thời hạn và lưu ý kỹ thuật được công bố trực tiếp tại trang chi tiết sản phẩm.
+                Store phân phối sản phẩm số, gói cước AI/Cloud và bản quyền phần mềm trong hệ sinh thái Operon. Thông tin chi tiết từng sản phẩm, thời hạn và lưu ý kỹ thuật được công bố trực tiếp tại trang chi tiết sản phẩm.
               </p>
             </section>
             <section className="rounded-xl border border-white/[0.08] bg-[#0D0D10] p-4">

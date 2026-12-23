@@ -514,7 +514,7 @@ export function CheckoutPage({
     if (g.channel === "internal_wallet") {
       return hasWallet
         ? `Số dư hiện có: ${formatXu(walletBalance)} (${formatVndFromXu(walletBalance)})`
-        : "Đăng nhập Operon ID để thanh toán tức thì bằng Ví Xu"
+        : "Đăng nhập ID để thanh toán tức thì bằng Ví Xu"
     }
     if (g.id === "bank_vietqr" || g.channel === "bank_transfer") {
       return "Quét mã Napas 24/7 · Phí 0đ · Nội dung CK tự động"

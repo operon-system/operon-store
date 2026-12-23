@@ -244,7 +244,7 @@ export function AccountPage({
           )}
           <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
             {authMode === "signin"
-              ? "Đăng nhập Operon ID"
+              ? "Đăng nhập ID"
               : authMode === "signup"
                 ? "Đăng ký tài khoản mới"
                 : "Quên mật khẩu"}
@@ -609,7 +609,7 @@ export function AccountPage({
           {import.meta.env.VITE_OPERON_ACCOUNT_URL && (
             <div className="surface-card flex items-center justify-between gap-3 rounded-2xl p-4">
               <div>
-                <div className="text-xs font-semibold text-zinc-100">Operon ID</div>
+                <div className="text-xs font-semibold text-zinc-100">ID</div>
                 <p className="mt-0.5 text-[11px] text-zinc-400">
                   Quản lý hồ sơ, mật khẩu &amp; bảo mật tập trung.
                 </p>
@@ -618,7 +618,7 @@ export function AccountPage({
                 href={`${String(import.meta.env.VITE_OPERON_ACCOUNT_URL).replace(/\/$/, "")}/?return_to=${encodeURIComponent(window.location.href)}`}
                 className="btn-secondary shrink-0 !px-3 !py-1.5 !text-xs"
               >
-                Mở Operon ID
+                Mở ID
               </a>
             </div>
           )}

@@ -420,7 +420,7 @@ export function AdminPage({ me, navigate, onCatalogChanged }: AdminPageProps) {
             </h1>
           </div>
           <p className="mt-1 text-xs text-zinc-400">
-            Quản lý sản phẩm, ảnh bìa, kho key AES-256-GCM, cổng thanh toán và đơn hàng Operon Store.
+            Quản lý sản phẩm, ảnh bìa, kho key AES-256-GCM, cổng thanh toán và đơn hàng Store.
           </p>
         </div>
         <div className="flex items-center gap-2">

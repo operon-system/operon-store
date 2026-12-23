@@ -78,7 +78,7 @@ export function StoreHome({
       <section className="grid items-center gap-8 pt-2 lg:grid-cols-[1.05fr_1fr] lg:gap-12 lg:pt-6">
         <div className="space-y-6">
           <div className="mono text-[11px] font-medium uppercase tracking-[0.14em] text-emerald-400">
-            Operon Store · Digital Software &amp; AI
+            Store · Digital Software &amp; AI
           </div>
           <h1 className="text-3xl font-semibold tracking-[-0.03em] text-zinc-50 sm:text-5xl sm:leading-[1.08]">
             Gói cước AI và bản quyền phần mềm, giao ngay trong vài giây.
@@ -118,7 +118,7 @@ export function StoreHome({
           <div className="aspect-[16/10] w-full overflow-hidden">
             <img
               src={HERO_ARTWORK_URL}
-              alt="Operon Store — Gói cước AI và thẻ bản quyền số"
+              alt="Store — Gói cước AI và thẻ bản quyền số"
               className="h-full w-full object-cover object-center"
             />
           </div>

@@ -3,11 +3,9 @@ import { createPortal } from "react-dom"
 import {
   ArrowUpRight,
   BookOpenCheck,
-  Cloud,
   Grip,
   ShoppingBag,
   Terminal,
-  UserRound,
 } from "lucide-react"
 
 import type { LucideIcon } from "lucide-react"
@@ -23,11 +21,18 @@ interface EcosystemApp {
 
 const APPS: readonly EcosystemApp[] = [
   {
-    name: "Console",
+    name: "Browser",
     host: "operon.tuquet.com",
-    url: "https://operon.tuquet.com",
-    desc: "Agent Harness",
+    url: "https://operon.tuquet.com/browser",
+    desc: "Local Automation",
     Icon: Terminal,
+  },
+  {
+    name: "Quiz",
+    host: "quiz.tuquet.com",
+    url: "https://quiz.tuquet.com",
+    desc: "Practice Studio",
+    Icon: BookOpenCheck,
   },
   {
     name: "Store",
@@ -36,27 +41,6 @@ const APPS: readonly EcosystemApp[] = [
     desc: "Courses & Licenses",
     Icon: ShoppingBag,
     current: true,
-  },
-  {
-    name: "Quiz",
-    host: "quiz.tuquet.com",
-    url: "https://quiz.tuquet.com",
-    desc: "Practice Hub",
-    Icon: BookOpenCheck,
-  },
-  {
-    name: "Storage",
-    host: "storage.tuquet.com",
-    url: "https://storage.tuquet.com",
-    desc: "Cloud & Sync",
-    Icon: Cloud,
-  },
-  {
-    name: "ID",
-    host: "account.tuquet.com",
-    url: "https://account.tuquet.com",
-    desc: "Account Center",
-    Icon: UserRound,
   },
 ]
 
@@ -67,7 +51,7 @@ function SwitcherPanel({ onClose }: { onClose: () => void }) {
       className="rounded-2xl border border-white/15 bg-[#0E0E11] p-2 shadow-2xl"
     >
       <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-        Operon Ecosystem
+        Ecosystem
       </div>
       <div className="space-y-0.5">
         {APPS.map(({ name, host, url, desc, Icon, current }) => (

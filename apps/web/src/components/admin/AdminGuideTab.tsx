@@ -148,7 +148,7 @@ export function AdminGuideTab({ overview, onJump }: AdminGuideTabProps) {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-zinc-50">
-              Checklist vận hành Operon Store
+              Checklist vận hành Store
             </h2>
             <p className="mt-1 text-xs text-zinc-400">
               Hoàn thành các bước dưới đây để sẵn sàng nhận đơn thật tại{" "}
