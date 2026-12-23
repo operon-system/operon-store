@@ -48,13 +48,10 @@ export function Navbar({ route, navigate, cartCount, onOpenCart, me }: NavbarPro
           className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
         >
           <OperonLogo size={26} ariaLabel="Operon Store" className="shrink-0" />
-          <div className="leading-tight">
-            <div className="text-[14px] tracking-tight">
-              <span className="font-semibold text-zinc-50">Operon</span>{" "}
-              <span className="font-normal text-zinc-400">Store</span>
-            </div>
-            <div className="mono text-[10px] text-zinc-500">store.tuquet.com</div>
-          </div>
+          <span className="text-[14px] tracking-tight">
+            <span className="font-semibold text-zinc-50">Operon</span>{" "}
+            <span className="font-normal text-zinc-400">Store</span>
+          </span>
         </button>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Điều hướng chính">

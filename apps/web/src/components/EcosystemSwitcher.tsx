@@ -93,13 +93,10 @@ function SwitcherPanel({ onClose }: { onClose: () => void }) {
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="min-w-0 leading-tight">
-                <div className="flex items-center gap-1.5 text-[13px] tracking-tight">
-                  <span className="font-semibold text-zinc-100">{name}</span>
-                  <span className="truncate text-[11px] font-normal text-zinc-500">
-                    · {desc}
-                  </span>
+                <div className="truncate text-[13px] font-semibold tracking-tight text-zinc-100">
+                  {name}
                 </div>
-                <div className="mono truncate text-[10px] text-zinc-500">{host}</div>
+                <div className="truncate text-[11px] text-zinc-500">{desc}</div>
               </div>
             </div>
             {current ? (
@@ -118,7 +115,7 @@ function SwitcherPanel({ onClose }: { onClose: () => void }) {
           onClick={onClose}
           className="flex items-center justify-between text-[11px] text-zinc-500 transition-colors hover:text-zinc-200"
         >
-          <span>tuquet.com · Personal Portfolio</span>
+          <span>Nguyen Dinh Tu · Portfolio</span>
           <ArrowUpRight className="h-3 w-3" />
         </a>
       </div>
